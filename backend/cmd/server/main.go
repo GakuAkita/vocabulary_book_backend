@@ -1,3 +1,4 @@
+// Command server starts the Vocab backend HTTP API.
 package main
 
 import (

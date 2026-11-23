@@ -1,3 +1,4 @@
+// Package postgres implements the repository interfaces using PostgreSQL.
 package postgres
 
 import (

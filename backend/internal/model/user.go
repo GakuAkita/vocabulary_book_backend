@@ -1,3 +1,4 @@
+// Package model defines the data types shared across the application.
 package model
 
 import "time"
