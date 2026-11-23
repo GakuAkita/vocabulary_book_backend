@@ -39,10 +39,6 @@ func (r *UserRepository) Create(ctx context.Context, email, hashedPassword strin
 	return u, err
 }
 
-func (r *UserRepository) GetUserByEmail(ctx context.Context, email string) (model.User, error) {
-	return r.getOne(ctx, `WHERE email = $1`, email)
-}
-
 func (r *UserRepository) GetUserByUserID(ctx context.Context, id string) (model.User, error) {
 	return r.getOne(ctx, `WHERE id = $1`, id)
 }
