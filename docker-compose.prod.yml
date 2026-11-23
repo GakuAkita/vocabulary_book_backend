@@ -1,0 +1,21 @@
+# Production settings (Raspberry Pi).
+# Run with:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# (The override file is NOT loaded when -f is used, so dev settings stay out of prod.)
+#
+# No `ports:` on db: only the backend reaches it, over Compose's internal network.
+# For admin access on the Pi: docker compose exec db psql -U <POSTGRES_USER> <POSTGRES_DB>
+services:
+  db:
+    # Start again after a crash or a Pi reboot (unless you stopped it yourself).
+    restart: unless-stopped
+    logging: &default-logging
+      # Cap log size so logs can't fill the SD card.
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  backend:
+    restart: unless-stopped
+    logging: *default-logging

@@ -1,0 +1,3 @@
+# Keep secrets out of the image (Dockerfile uses COPY . .)
+.env
+.env.*

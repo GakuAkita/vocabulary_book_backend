@@ -1,0 +1,38 @@
+# Base config shared by every environment.
+#   Dev (PC):  docker compose up                  -> this file + docker-compose.override.yml (auto-loaded)
+#   Prod (Pi): docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+services:
+  db:
+    image: postgres:18
+    volumes:
+      - ./postgres-data:/var/lib/postgresql # bind mount
+      # Init scripts run in alphabetical order, only when postgres-data/ is empty.
+      - ./db/01-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro # bind mount
+      - ./db/02-app-user.sh:/docker-entrypoint-initdb.d/02-app-user.sh:ro # bind mount
+    environment:
+      # Values come from .env (read automatically by Docker Compose).
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is not set in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-vocab_app}
+      # Read by db/02-app-user.sh to create the backend's login role.
+      APP_DB_USER: ${APP_DB_USER:?APP_DB_USER is not set in .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD is not set in .env}
+    healthcheck:
+      # $$ = evaluated inside the container at runtime, not by Compose.
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+      # Grace period: failed checks during the first 60s don't count toward `retries`.
+      # The first start (running init scripts) can be slow on a Raspberry Pi SD card.
+      start_period: 60s
+
+  backend:
+    build:
+      context: ./backend
+    environment:
+      # The backend uses the limited app user, never the admin.
+      DATABASE_URL: postgres://${APP_DB_USER}:${APP_DB_PASSWORD}@db:5432/${POSTGRES_DB:-vocab_app}?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy

@@ -1,0 +1,17 @@
+# Development settings (your PC).
+# Loaded automatically by `docker compose up` together with docker-compose.yml.
+services:
+  db:
+    ports:
+      # Lets DB tools / migration CLIs on this PC connect to localhost:5432.
+      # Bound to 127.0.0.1 so other devices on the network cannot reach it.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+
+  backend:
+    ports:
+      # API on localhost:8080 for this PC (and the Android emulator via 10.0.2.2).
+      - "127.0.0.1:8080:8080"
+    volumes:
+      # Use the live source code from your PC instead of the copy baked into the image,
+      # so `docker compose up backend` runs your latest edits without rebuilding.
+      - ./backend:/usr/src/app

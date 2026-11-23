@@ -1,0 +1,10 @@
+# Secrets: never commit real credentials
+.env
+.env.*
+!.env.example
+
+# Local Postgres data (bind-mounted volume)
+postgres-data/
+
+# Database backups (contain all your data)
+backups/

@@ -1,0 +1,44 @@
+package main
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"os"
+	"time"
+
+	"vocabbackend/internal/handler"
+	"vocabbackend/internal/repository/postgres"
+)
+
+func main() {
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		log.Fatal("DATABASE_URL must be set")
+	}
+
+	db, err := postgres.Open(context.Background(), databaseURL)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+
+	// Based on these articles, http.ServeMux is better than using http.HandleFunc directly.
+	// https://www.reddit.com/r/golang/comments/1l3ypj6/is_httpservemux_even_needed/
+	// https://stackoverflow.com/questions/36248946/should-i-use-servemux-or-http-directly-in-golang
+	mux := http.NewServeMux()
+	authHandler := handler.NewAuthHandler()
+	mux.HandleFunc("POST /signup", authHandler.Signup)
+
+	log.Println("Listening on :8080")
+	log.Fatal(http.ListenAndServe(":8080", withTimeout(mux, 5*time.Second)))
+}
+
+// withTimeout gives every request's context a deadline, so slow DB queries are cancelled.
+func withTimeout(next http.Handler, d time.Duration) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), d)
+		defer cancel()
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}

@@ -1,0 +1,4 @@
+# Shell scripts run inside Linux containers; Windows CRLF line endings break them.
+*.sh text eol=lf
+# Windows batch files need CRLF, or labels/goto can misbehave.
+*.bat text eol=crlf
