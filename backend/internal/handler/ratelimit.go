@@ -9,8 +9,8 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// RateLimiter limits how many requests each client IP can make.
-// Each IP gets its own token bucket: `burst` requests at once, then one more every `every`.
+// RateLimiter limits how many requests each key (a client IP, or an email) can make.
+// Each key gets its own token bucket: `burst` requests at once, then one more every `every`.
 type RateLimiter struct {
 	every time.Duration
 	burst int
@@ -25,7 +25,7 @@ type client struct {
 }
 
 // NewRateLimiter creates a limiter and starts a background cleanup,
-// so IPs that stopped sending requests don't stay in memory forever.
+// so keys that stopped sending requests don't stay in memory forever.
 func NewRateLimiter(every time.Duration, burst int) *RateLimiter {
 	rl := &RateLimiter{every: every, burst: burst, clients: make(map[string]*client)}
 	go rl.cleanup()
@@ -43,28 +43,30 @@ func (rl *RateLimiter) Limit(next http.Handler) http.Handler {
 	})
 }
 
-func (rl *RateLimiter) allow(ip string) bool {
+// allow reports whether key may make a request now, and uses up one if so.
+func (rl *RateLimiter) allow(key string) bool {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 
-	c, ok := rl.clients[ip]
+	c, ok := rl.clients[key]
 	if !ok {
 		c = &client{limiter: rate.NewLimiter(rate.Every(rl.every), rl.burst)}
-		rl.clients[ip] = c
+		rl.clients[key] = c
 	}
 	c.lastSeen = time.Now()
 	return c.limiter.Allow()
 }
 
-// cleanup removes IPs not seen for 10 minutes. By then their bucket is full again,
-// so forgetting them changes nothing.
+// cleanup removes keys idle long enough for their bucket to refill completely
+// (every × burst). Forgetting them then changes nothing: a new bucket starts full too.
 func (rl *RateLimiter) cleanup() {
+	refill := rl.every * time.Duration(rl.burst)
 	for {
 		time.Sleep(time.Minute)
 		rl.mu.Lock()
-		for ip, c := range rl.clients {
-			if time.Since(c.lastSeen) > 10*time.Minute {
-				delete(rl.clients, ip)
+		for key, c := range rl.clients {
+			if time.Since(c.lastSeen) > refill {
+				delete(rl.clients, key)
 			}
 		}
 		rl.mu.Unlock()

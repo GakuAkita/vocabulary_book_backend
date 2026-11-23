@@ -27,14 +27,27 @@ const (
 // sessionDuration is how long a new session stays valid.
 const sessionDuration = 30 * 24 * time.Hour
 
+// Sign-in attempts per email: 10 at once, then 1 more every 6 minutes (10 per hour).
+// This stops password guessing on one account even when the attacker uses many IPs.
+const (
+	signInEmailEvery = 6 * time.Minute
+	signInEmailBurst = 10
+)
+
 type AuthHandler struct {
-	logger      *slog.Logger
-	userRepo    repository.UserRepository
-	sessionRepo repository.SessionRepository
+	logger       *slog.Logger
+	userRepo     repository.UserRepository
+	sessionRepo  repository.SessionRepository
+	emailLimiter *RateLimiter
 }
 
 func NewAuthHandler(logger *slog.Logger, userRepo repository.UserRepository, sessionRepo repository.SessionRepository) *AuthHandler {
-	return &AuthHandler{logger: logger, userRepo: userRepo, sessionRepo: sessionRepo}
+	return &AuthHandler{
+		logger:       logger,
+		userRepo:     userRepo,
+		sessionRepo:  sessionRepo,
+		emailLimiter: NewRateLimiter(signInEmailEvery, signInEmailBurst),
+	}
 }
 
 type signupRequest struct {
@@ -125,6 +138,12 @@ func (h *AuthHandler) SignIn(w http.ResponseWriter, r *http.Request) {
 
 	// Same normalization as Signup, so "Alice@X.com" finds "alice@x.com".
 	email := strings.ToLower(strings.TrimSpace(req.Email))
+
+	// Checked after normalizing, so "A@x.com" and "a@x.com" share one limit.
+	if !h.emailLimiter.allow(email) {
+		http.Error(w, "Too many requests", http.StatusTooManyRequests)
+		return
+	}
 
 	// ------- Check email and password -------
 	// Unknown email and wrong password give the same 401, so attackers can't tell which.

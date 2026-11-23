@@ -215,3 +215,36 @@ func TestSignup_RepositoryError(t *testing.T) {
 		t.Errorf("response leaks internal error: %q", rec.Body.String())
 	}
 }
+
+func TestSignIn_EmailRateLimit(t *testing.T) {
+	// The fake repo finds no user, so every allowed attempt gets 401.
+	h := newTestAuthHandlerWithRepo(&fakeUserRepo{})
+
+	// Mixed case on purpose: all of these count against the same email.
+	emails := []string{"victim@example.com", "Victim@Example.com", " VICTIM@example.com "}
+	for i := 0; i < signInEmailBurst; i++ {
+		body := `{"email":"` + emails[i%len(emails)] + `","password":"guess123"}`
+		req := httptest.NewRequest(http.MethodPost, "/signin", strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		h.SignIn(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: status = %d, want %d", i+1, rec.Code, http.StatusUnauthorized)
+		}
+	}
+
+	// One more attempt on the same email is blocked.
+	req := httptest.NewRequest(http.MethodPost, "/signin", strings.NewReader(`{"email":"victim@example.com","password":"guess123"}`))
+	rec := httptest.NewRecorder()
+	h.SignIn(rec, req)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusTooManyRequests)
+	}
+
+	// A different email is not affected.
+	req = httptest.NewRequest(http.MethodPost, "/signin", strings.NewReader(`{"email":"other@example.com","password":"guess123"}`))
+	rec = httptest.NewRecorder()
+	h.SignIn(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("other email: status = %d, want %d", rec.Code, http.StatusUnauthorized)
+	}
+}
