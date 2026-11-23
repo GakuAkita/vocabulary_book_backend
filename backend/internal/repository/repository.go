@@ -8,12 +8,16 @@ import (
 	"vocabbackend/internal/model"
 )
 
-var ErrNotFound = errors.New("not found")
+var (
+	ErrNotFound   = errors.New("not found")
+	ErrEmailTaken = errors.New("email already taken")
+)
 
 // UserRepository saves and loads users. It doesn't say which database is used.
 type UserRepository interface {
-	Create(ctx context.Context, name string, email string) (model.User, error)
-	Get(ctx context.Context, id string) (model.User, error)
+	Create(ctx context.Context, email string, hashedPassword string) (model.User, error)
+	GetUserByEmail(ctx context.Context, email string) (model.User, error)
+	GetUserByUserID(ctx context.Context, id string) (model.User, error)
 	Delete(ctx context.Context, id string) error
 }
 

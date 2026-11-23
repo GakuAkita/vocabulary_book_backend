@@ -5,9 +5,14 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"vocabbackend/internal/model"
 	"vocabbackend/internal/repository"
 )
+
+// uniqueViolation is the Postgres error code for a UNIQUE constraint failure.
+const uniqueViolation = "23505"
 
 type UserRepository struct {
 	db *sql.DB
@@ -20,20 +25,35 @@ func NewUserRepository(db *sql.DB) *UserRepository {
 // Compile-time check that UserRepository implements the interface.
 var _ repository.UserRepository = (*UserRepository)(nil)
 
-func (r *UserRepository) Create(ctx context.Context, name, email string) (model.User, error) {
-	u := model.User{Name: name, Email: email}
+func (r *UserRepository) Create(ctx context.Context, email, hashedPassword string) (model.User, error) {
+	u := model.User{Email: email, HashedPassword: hashedPassword}
 	err := r.db.QueryRowContext(ctx,
-		`INSERT INTO users (name, email) VALUES ($1, $2) RETURNING id, created_at`,
-		name, email,
+		`INSERT INTO users (email, hashed_password) VALUES ($1, $2) RETURNING id, created_at`,
+		email, hashedPassword,
 	).Scan(&u.ID, &u.CreatedAt)
+
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
+		return u, repository.ErrEmailTaken
+	}
 	return u, err
 }
 
-func (r *UserRepository) Get(ctx context.Context, id string) (model.User, error) {
+func (r *UserRepository) GetUserByEmail(ctx context.Context, email string) (model.User, error) {
+	return r.getOne(ctx, `WHERE email = $1`, email)
+}
+
+func (r *UserRepository) GetUserByUserID(ctx context.Context, id string) (model.User, error) {
+	return r.getOne(ctx, `WHERE id = $1`, id)
+}
+
+// getOne loads a single user matching the WHERE clause.
+// hashed_password is NULL for Google-only users, so COALESCE turns it into "".
+func (r *UserRepository) getOne(ctx context.Context, where string, arg string) (model.User, error) {
 	var u model.User
 	err := r.db.QueryRowContext(ctx,
-		`SELECT id, name, email, created_at FROM users WHERE id = $1`, id,
-	).Scan(&u.ID, &u.Name, &u.Email, &u.CreatedAt)
+		`SELECT id, email, COALESCE(hashed_password, ''), created_at FROM users `+where, arg,
+	).Scan(&u.ID, &u.Email, &u.HashedPassword, &u.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return u, repository.ErrNotFound
 	}

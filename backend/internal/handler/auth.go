@@ -3,10 +3,20 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
+
+	"golang.org/x/crypto/bcrypt"
+
 	"vocabbackend/internal/repository"
+)
+
+// Password length limits. bcrypt only accepts up to 72 bytes.
+const (
+	minPasswordLen = 8
+	maxPasswordLen = 72
 )
 
 type AuthHandler struct {
@@ -24,6 +34,7 @@ type signupRequest struct {
 }
 
 func (h *AuthHandler) Signup(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
 
 	// ------- Validate request -------
 	var req signupRequest
@@ -44,6 +55,35 @@ func (h *AuthHandler) Signup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// ------- Store data in Database -------
+	if len(req.Password) < minPasswordLen || len(req.Password) > maxPasswordLen {
+		http.Error(w, "Password must be 8-72 characters", http.StatusBadRequest)
+		return
+	}
 
+	// ------- Hash password -------
+	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	if err != nil {
+		h.logger.Error("hash password", "err", err)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	// ------- Store data in Database -------
+	// No SELECT first: the UNIQUE constraint on email rejects duplicates reliably.
+	user, err := h.userRepo.Create(ctx, email, string(hash))
+	if errors.Is(err, repository.ErrEmailTaken) {
+		http.Error(w, "Email already registered", http.StatusConflict)
+		return
+	}
+	if err != nil {
+		h.logger.Error("create user", "err", err)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	if err := json.NewEncoder(w).Encode(user); err != nil {
+		h.logger.Error("encode signup response", "err", err)
+	}
 }

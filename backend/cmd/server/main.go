@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"time"
@@ -28,7 +29,9 @@ func main() {
 	// https://www.reddit.com/r/golang/comments/1l3ypj6/is_httpservemux_even_needed/
 	// https://stackoverflow.com/questions/36248946/should-i-use-servemux-or-http-directly-in-golang
 	mux := http.NewServeMux()
-	authHandler := handler.NewAuthHandler()
+	logger := slog.Default()
+	userRepo := postgres.NewUserRepository(db)
+	authHandler := handler.NewAuthHandler(logger, userRepo)
 	mux.HandleFunc("POST /signup", authHandler.Signup)
 
 	log.Println("Listening on :8080")
