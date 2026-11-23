@@ -9,8 +9,9 @@ services:
 
   backend:
     ports:
-      # API on localhost:8080 for this PC (and the Android emulator via 10.0.2.2).
-      - "127.0.0.1:8080:8080"
+      # API on localhost:18080 for this PC (and the Android emulator via 10.0.2.2:18080).
+      # Host port 18080 -> container port 8080 (the backend still listens on 8080 inside).
+      - "127.0.0.1:18080:8080"
     volumes:
       # Use the live source code from your PC instead of the copy baked into the image,
       # so `docker compose up backend` runs your latest edits without rebuilding.

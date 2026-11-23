@@ -62,22 +62,26 @@ func (h *AuthHandler) Signup(w http.ResponseWriter, r *http.Request) {
 	var req signupRequest
 	err := json.NewDecoder(r.Body).Decode(&req)
 	if err != nil {
+		h.logger.Warn("signup: invalid body", "err", err)
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
 
 	if req.Email == "" || req.Password == "" {
+		h.logger.Warn("signup: validation failed", "reason", "missing email or password")
 		http.Error(w, "Email and password are required", http.StatusBadRequest)
 		return
 	}
 
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	if len(email) > 254 || !validEmail(email) {
+		h.logger.Warn("signup: validation failed", "reason", "invalid email")
 		http.Error(w, "Invalid email", http.StatusBadRequest)
 		return
 	}
 
 	if len(req.Password) < minPasswordLen || len(req.Password) > maxPasswordLen {
+		h.logger.Warn("signup: validation failed", "reason", "bad password length")
 		http.Error(w, "Password must be 8-72 characters", http.StatusBadRequest)
 		return
 	}
@@ -85,7 +89,7 @@ func (h *AuthHandler) Signup(w http.ResponseWriter, r *http.Request) {
 	// ------- Hash password -------
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {
-		h.logger.Error("hash password", "err", err)
+		h.logger.Error("signup: hash password", "err", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
@@ -94,19 +98,22 @@ func (h *AuthHandler) Signup(w http.ResponseWriter, r *http.Request) {
 	// No SELECT first: the UNIQUE constraint on email rejects duplicates reliably.
 	user, err := h.userRepo.Create(ctx, email, string(hash))
 	if errors.Is(err, repository.ErrEmailTaken) {
+		h.logger.Info("signup: email already registered")
 		http.Error(w, "Email already registered", http.StatusConflict)
 		return
 	}
 	if err != nil {
-		h.logger.Error("create user", "err", err)
+		h.logger.Error("signup: create user", "err", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
 
+	h.logger.Info("signup: user created", "user_id", user.ID)
+
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	if err := json.NewEncoder(w).Encode(user); err != nil {
-		h.logger.Error("encode signup response", "err", err)
+		h.logger.Error("signup: encode response", "err", err)
 	}
 }
 
@@ -127,11 +134,13 @@ func (h *AuthHandler) SignIn(w http.ResponseWriter, r *http.Request) {
 	var req signInRequest
 	err := json.NewDecoder(r.Body).Decode(&req)
 	if err != nil {
+		h.logger.Warn("signin: invalid body", "err", err)
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
 
 	if req.Email == "" || req.Password == "" {
+		h.logger.Warn("signin: validation failed", "reason", "missing email or password")
 		http.Error(w, "Email and password are required", http.StatusBadRequest)
 		return
 	}
@@ -141,19 +150,22 @@ func (h *AuthHandler) SignIn(w http.ResponseWriter, r *http.Request) {
 
 	// Checked after normalizing, so "A@x.com" and "a@x.com" share one limit.
 	if !h.emailLimiter.allow(email) {
+		h.logger.Warn("signin: rate limited", "email", email)
 		http.Error(w, "Too many requests", http.StatusTooManyRequests)
 		return
 	}
 
 	// ------- Check email and password -------
 	// Unknown email and wrong password give the same 401, so attackers can't tell which.
+	// The logs record the real reason; only we can read them.
 	user, err := h.userRepo.GetUserByEmail(ctx, email)
 	if errors.Is(err, repository.ErrNotFound) {
+		h.logger.Info("signin: failed", "reason", "unknown email")
 		http.Error(w, "Invalid email or password", http.StatusUnauthorized)
 		return
 	}
 	if err != nil {
-		h.logger.Error("get user by email", "err", err)
+		h.logger.Error("signin: get user by email", "err", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
@@ -161,6 +173,7 @@ func (h *AuthHandler) SignIn(w http.ResponseWriter, r *http.Request) {
 	// Google-only users have an empty hash, so this fails for them too.
 	err = bcrypt.CompareHashAndPassword([]byte(user.HashedPassword), []byte(req.Password))
 	if err != nil {
+		h.logger.Info("signin: failed", "reason", "wrong password", "user_id", user.ID)
 		http.Error(w, "Invalid email or password", http.StatusUnauthorized)
 		return
 	}
@@ -168,7 +181,7 @@ func (h *AuthHandler) SignIn(w http.ResponseWriter, r *http.Request) {
 	// ------- Create session -------
 	token, tokenHash, err := newSessionToken()
 	if err != nil {
-		h.logger.Error("generate session token", "err", err)
+		h.logger.Error("signin: generate session token", "err", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
@@ -176,14 +189,16 @@ func (h *AuthHandler) SignIn(w http.ResponseWriter, r *http.Request) {
 	expiresAt := time.Now().Add(sessionDuration)
 	err = h.sessionRepo.Create(ctx, tokenHash, user.ID, expiresAt)
 	if err != nil {
-		h.logger.Error("create session", "err", err)
+		h.logger.Error("signin: create session", "err", err, "user_id", user.ID)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
 
+	h.logger.Info("signin: success", "user_id", user.ID)
+
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(signInResponse{Token: token, ExpiresAt: expiresAt}); err != nil {
-		h.logger.Error("encode signin response", "err", err)
+		h.logger.Error("signin: encode response", "err", err)
 	}
 }
 
