@@ -21,7 +21,7 @@ import (
 // The repo is nil: these tests fail validation before reaching the database.
 func newTestAuthHandler() *AuthHandler {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return NewAuthHandler(logger, nil)
+	return NewAuthHandler(logger, nil, nil)
 }
 
 // fakeUserRepo is an in-memory UserRepository for tests.
@@ -58,7 +58,7 @@ func (f *fakeUserRepo) Delete(ctx context.Context, id string) error {
 // newTestAuthHandlerWithRepo returns a handler backed by the given fake repo.
 func newTestAuthHandlerWithRepo(repo *fakeUserRepo) *AuthHandler {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return NewAuthHandler(logger, repo)
+	return NewAuthHandler(logger, repo, nil)
 }
 
 // doSignup sends body to Signup and returns the recorded response.

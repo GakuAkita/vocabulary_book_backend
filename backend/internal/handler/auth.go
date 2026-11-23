@@ -2,11 +2,16 @@
 package handler
 
 import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 
@@ -19,13 +24,17 @@ const (
 	maxPasswordLen = 72
 )
 
+// sessionDuration is how long a new session stays valid.
+const sessionDuration = 30 * 24 * time.Hour
+
 type AuthHandler struct {
-	logger   *slog.Logger
-	userRepo repository.UserRepository
+	logger      *slog.Logger
+	userRepo    repository.UserRepository
+	sessionRepo repository.SessionRepository
 }
 
-func NewAuthHandler(logger *slog.Logger, userRepo repository.UserRepository) *AuthHandler {
-	return &AuthHandler{logger: logger, userRepo: userRepo}
+func NewAuthHandler(logger *slog.Logger, userRepo repository.UserRepository, sessionRepo repository.SessionRepository) *AuthHandler {
+	return &AuthHandler{logger: logger, userRepo: userRepo, sessionRepo: sessionRepo}
 }
 
 type signupRequest struct {
@@ -86,4 +95,92 @@ func (h *AuthHandler) Signup(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewEncoder(w).Encode(user); err != nil {
 		h.logger.Error("encode signup response", "err", err)
 	}
+}
+
+type signInRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+type signInResponse struct {
+	Token     string    `json:"token"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+func (h *AuthHandler) SignIn(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	// ------- Validate request -------
+	var req signInRequest
+	err := json.NewDecoder(r.Body).Decode(&req)
+	if err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if req.Email == "" || req.Password == "" {
+		http.Error(w, "Email and password are required", http.StatusBadRequest)
+		return
+	}
+
+	// Same normalization as Signup, so "Alice@X.com" finds "alice@x.com".
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+
+	// ------- Check email and password -------
+	// Unknown email and wrong password give the same 401, so attackers can't tell which.
+	user, err := h.userRepo.GetUserByEmail(ctx, email)
+	if errors.Is(err, repository.ErrNotFound) {
+		http.Error(w, "Invalid email or password", http.StatusUnauthorized)
+		return
+	}
+	if err != nil {
+		h.logger.Error("get user by email", "err", err)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	// Google-only users have an empty hash, so this fails for them too.
+	err = bcrypt.CompareHashAndPassword([]byte(user.HashedPassword), []byte(req.Password))
+	if err != nil {
+		http.Error(w, "Invalid email or password", http.StatusUnauthorized)
+		return
+	}
+
+	// ------- Create session -------
+	token, tokenHash, err := newSessionToken()
+	if err != nil {
+		h.logger.Error("generate session token", "err", err)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	expiresAt := time.Now().Add(sessionDuration)
+	err = h.sessionRepo.Create(ctx, tokenHash, user.ID, expiresAt)
+	if err != nil {
+		h.logger.Error("create session", "err", err)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(signInResponse{Token: token, ExpiresAt: expiresAt}); err != nil {
+		h.logger.Error("encode signin response", "err", err)
+	}
+}
+
+// newSessionToken returns a random token for the client and its SHA-256 hash for the database.
+// If the database leaks, the hashes can't be used to log in.
+func newSessionToken() (token string, tokenHash string, err error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", "", err
+	}
+	token = base64.RawURLEncoding.EncodeToString(b)
+	return token, hashToken(token), nil
+}
+
+// hashToken returns the hex SHA-256 of a session token.
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }

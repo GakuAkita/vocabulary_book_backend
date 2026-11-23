@@ -31,8 +31,14 @@ func main() {
 	mux := http.NewServeMux()
 	logger := slog.Default()
 	userRepo := postgres.NewUserRepository(db)
-	authHandler := handler.NewAuthHandler(logger, userRepo)
-	mux.HandleFunc("POST /signup", authHandler.Signup)
+	sessionRepo := postgres.NewSessionRepository(db)
+	authHandler := handler.NewAuthHandler(logger, userRepo, sessionRepo)
+
+	// Per IP: 5 attempts at once, then 1 more every 12 seconds (5 per minute).
+	// Shared by signup and signin, so switching endpoints doesn't give extra tries.
+	authLimiter := handler.NewRateLimiter(12*time.Second, 5)
+	mux.Handle("POST /signup", authLimiter.Limit(http.HandlerFunc(authHandler.Signup)))
+	mux.Handle("POST /signin", authLimiter.Limit(http.HandlerFunc(authHandler.SignIn)))
 
 	log.Println("Listening on :8080")
 	log.Fatal(http.ListenAndServe(":8080", withTimeout(mux, 5*time.Second)))

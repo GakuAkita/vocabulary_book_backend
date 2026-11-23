@@ -4,6 +4,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"time"
 
 	"vocabbackend/internal/model"
 )
@@ -19,6 +20,11 @@ type UserRepository interface {
 	GetUserByEmail(ctx context.Context, email string) (model.User, error)
 	GetUserByUserID(ctx context.Context, id string) (model.User, error)
 	Delete(ctx context.Context, id string) error
+}
+
+// SessionRepository saves login sessions. Only the token's hash is stored.
+type SessionRepository interface {
+	Create(ctx context.Context, tokenHash string, userID string, expiresAt time.Time) error
 }
 
 type NoteRepository interface {
