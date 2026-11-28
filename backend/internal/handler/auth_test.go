@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 
@@ -26,11 +27,13 @@ func newTestAuthHandler() *AuthHandler {
 
 // fakeUserRepo is an in-memory UserRepository for tests.
 // It records what Create received, and returns createErr if it is set.
+// If user is set, GetUserByEmail and GetUserByUserID return it when the email / ID match.
 type fakeUserRepo struct {
 	createErr         error
 	gotEmail          string
 	gotHashedPassword string
 	createCalls       int
+	user              *model.User
 }
 
 func (f *fakeUserRepo) Create(ctx context.Context, email, hashedPassword string) (model.User, error) {
@@ -44,10 +47,16 @@ func (f *fakeUserRepo) Create(ctx context.Context, email, hashedPassword string)
 }
 
 func (f *fakeUserRepo) GetUserByEmail(ctx context.Context, email string) (model.User, error) {
+	if f.user != nil && f.user.Email == email {
+		return *f.user, nil
+	}
 	return model.User{}, repository.ErrNotFound
 }
 
 func (f *fakeUserRepo) GetUserByUserID(ctx context.Context, id string) (model.User, error) {
+	if f.user != nil && f.user.ID == id {
+		return *f.user, nil
+	}
 	return model.User{}, repository.ErrNotFound
 }
 
@@ -246,5 +255,293 @@ func TestSignIn_EmailRateLimit(t *testing.T) {
 	h.SignIn(rec, req)
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("other email: status = %d, want %d", rec.Code, http.StatusUnauthorized)
+	}
+}
+
+// ============================================================================
+// SignIn and Me
+// ============================================================================
+
+// fakeSession is one row of the fake sessions table.
+type fakeSession struct {
+	userID    string
+	expiresAt time.Time
+}
+
+// fakeSessionRepo is an in-memory SessionRepository, keyed by token hash.
+// It returns err from every method if err is set.
+type fakeSessionRepo struct {
+	sessions map[string]fakeSession
+	err      error
+}
+
+func newFakeSessionRepo() *fakeSessionRepo {
+	return &fakeSessionRepo{sessions: map[string]fakeSession{}}
+}
+
+func (f *fakeSessionRepo) Create(ctx context.Context, tokenHash, userID string, expiresAt time.Time) error {
+	if f.err != nil {
+		return f.err
+	}
+	f.sessions[tokenHash] = fakeSession{userID: userID, expiresAt: expiresAt}
+	return nil
+}
+
+// Refresh behaves like the SQL: only a session that exists and hasn't expired is extended.
+func (f *fakeSessionRepo) Refresh(ctx context.Context, tokenHash string, expiresAt time.Time) (string, error) {
+	if f.err != nil {
+		return "", f.err
+	}
+	s, ok := f.sessions[tokenHash]
+	if !ok || !s.expiresAt.After(time.Now()) {
+		return "", repository.ErrNotFound
+	}
+	s.expiresAt = expiresAt
+	f.sessions[tokenHash] = s
+	return s.userID, nil
+}
+
+const testPassword = "correct-horse"
+
+// newTestUser returns a user whose password is testPassword.
+// MinCost keeps bcrypt fast in tests.
+func newTestUser(t *testing.T) *model.User {
+	t.Helper()
+	hash, err := bcrypt.GenerateFromPassword([]byte(testPassword), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &model.User{ID: "user-1", Email: "alice@example.com", HashedPassword: string(hash)}
+}
+
+func newTestAuthHandlerWithRepos(users *fakeUserRepo, sessions *fakeSessionRepo) *AuthHandler {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	return NewAuthHandler(logger, users, sessions)
+}
+
+func doSignIn(h *AuthHandler, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/signin", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	h.SignIn(rec, req)
+	return rec
+}
+
+// doMe calls Me with the given Authorization header ("" = no header).
+func doMe(h *AuthHandler, authorization string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, "/me", nil)
+	if authorization != "" {
+		req.Header.Set("Authorization", authorization)
+	}
+	rec := httptest.NewRecorder()
+	h.Me(rec, req)
+	return rec
+}
+
+func TestSignIn_Success(t *testing.T) {
+	sessions := newFakeSessionRepo()
+	h := newTestAuthHandlerWithRepos(&fakeUserRepo{user: newTestUser(t)}, sessions)
+
+	// Mixed case + spaces: normalized the same way as Signup.
+	rec := doSignIn(h, `{"email":" Alice@Example.com ","password":"`+testPassword+`"}`)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	var got signInResponse
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if got.Token == "" {
+		t.Fatal("token is empty")
+	}
+	if got.UserID != "user-1" {
+		t.Errorf("user_id = %q, want %q", got.UserID, "user-1")
+	}
+
+	// Only the hash of the token is stored, linked to the user, valid for sessionDuration.
+	if _, ok := sessions.sessions[got.Token]; ok {
+		t.Error("raw token was stored; only its hash should be")
+	}
+	s, ok := sessions.sessions[hashToken(got.Token)]
+	if !ok {
+		t.Fatal("no session stored for the token's hash")
+	}
+	if s.userID != "user-1" {
+		t.Errorf("session user_id = %q, want %q", s.userID, "user-1")
+	}
+	if d := time.Until(s.expiresAt); d < sessionDuration-time.Minute || d > sessionDuration {
+		t.Errorf("session expires in %v, want about %v", d, sessionDuration)
+	}
+}
+
+func TestSignIn_InvalidCredentials(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{"unknown email", `{"email":"nobody@example.com","password":"` + testPassword + `"}`},
+		{"wrong password", `{"email":"alice@example.com","password":"wrong-password"}`},
+	}
+
+	var bodies []string
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sessions := newFakeSessionRepo()
+			h := newTestAuthHandlerWithRepos(&fakeUserRepo{user: newTestUser(t)}, sessions)
+
+			rec := doSignIn(h, tt.body)
+
+			if rec.Code != http.StatusUnauthorized {
+				t.Errorf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
+			}
+			if len(sessions.sessions) != 0 {
+				t.Errorf("%d sessions created, want 0", len(sessions.sessions))
+			}
+			bodies = append(bodies, rec.Body.String())
+		})
+	}
+
+	// Same message for both, so attackers can't tell which emails exist.
+	if len(bodies) == 2 && bodies[0] != bodies[1] {
+		t.Errorf("responses differ: %q vs %q", bodies[0], bodies[1])
+	}
+}
+
+func TestSignIn_InvalidBody(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{"bad json", `{bad json`},
+		{"missing email", `{"password":"` + testPassword + `"}`},
+		{"missing password", `{"email":"alice@example.com"}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newTestAuthHandlerWithRepos(&fakeUserRepo{user: newTestUser(t)}, newFakeSessionRepo())
+
+			rec := doSignIn(h, tt.body)
+
+			if rec.Code != http.StatusBadRequest {
+				t.Errorf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+			}
+		})
+	}
+}
+
+func TestSignIn_SessionRepoError(t *testing.T) {
+	sessions := &fakeSessionRepo{err: errors.New("connection refused")}
+	h := newTestAuthHandlerWithRepos(&fakeUserRepo{user: newTestUser(t)}, sessions)
+
+	rec := doSignIn(h, `{"email":"alice@example.com","password":"`+testPassword+`"}`)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
+	}
+	if strings.Contains(rec.Body.String(), "connection refused") {
+		t.Errorf("response leaks internal error: %q", rec.Body.String())
+	}
+}
+
+func TestMe_Success(t *testing.T) {
+	user := newTestUser(t)
+	sessions := newFakeSessionRepo()
+	// A session that expires soon, so we can see it being extended.
+	sessions.sessions[hashToken("good-token")] = fakeSession{userID: user.ID, expiresAt: time.Now().Add(time.Hour)}
+	h := newTestAuthHandlerWithRepos(&fakeUserRepo{user: user}, sessions)
+
+	rec := doMe(h, "Bearer good-token")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+		t.Errorf("Content-Type = %q, want %q", ct, "application/json")
+	}
+	if strings.Contains(rec.Body.String(), user.HashedPassword) {
+		t.Error("response body contains the password hash")
+	}
+	var got model.User
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if got.ID != user.ID || got.Email != user.Email {
+		t.Errorf("response user = %+v, want ID %q and email %q", got, user.ID, user.Email)
+	}
+
+	// Sliding expiry: the session now lasts sessionDuration from now.
+	s := sessions.sessions[hashToken("good-token")]
+	if d := time.Until(s.expiresAt); d < sessionDuration-time.Minute {
+		t.Errorf("session expires in %v, want about %v", d, sessionDuration)
+	}
+}
+
+func TestMe_BadAuthorizationHeader(t *testing.T) {
+	tests := []struct {
+		name   string
+		header string
+	}{
+		{"no header", ""},
+		{"no Bearer prefix", "good-token"},
+		{"other scheme", "Basic good-token"},
+		{"empty token", "Bearer "},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			user := newTestUser(t)
+			sessions := newFakeSessionRepo()
+			sessions.sessions[hashToken("good-token")] = fakeSession{userID: user.ID, expiresAt: time.Now().Add(time.Hour)}
+			h := newTestAuthHandlerWithRepos(&fakeUserRepo{user: user}, sessions)
+
+			rec := doMe(h, tt.header)
+
+			if rec.Code != http.StatusUnauthorized {
+				t.Errorf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
+			}
+		})
+	}
+}
+
+func TestMe_UnknownToken(t *testing.T) {
+	h := newTestAuthHandlerWithRepos(&fakeUserRepo{user: newTestUser(t)}, newFakeSessionRepo())
+
+	rec := doMe(h, "Bearer made-up-token")
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
+	}
+}
+
+func TestMe_ExpiredToken(t *testing.T) {
+	user := newTestUser(t)
+	sessions := newFakeSessionRepo()
+	expired := time.Now().Add(-time.Minute)
+	sessions.sessions[hashToken("old-token")] = fakeSession{userID: user.ID, expiresAt: expired}
+	h := newTestAuthHandlerWithRepos(&fakeUserRepo{user: user}, sessions)
+
+	rec := doMe(h, "Bearer old-token")
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
+	}
+	// An expired session must not be brought back to life.
+	if got := sessions.sessions[hashToken("old-token")].expiresAt; !got.Equal(expired) {
+		t.Errorf("expired session was extended to %v", got)
+	}
+}
+
+func TestMe_SessionRepoError(t *testing.T) {
+	sessions := &fakeSessionRepo{err: errors.New("connection refused")}
+	h := newTestAuthHandlerWithRepos(&fakeUserRepo{user: newTestUser(t)}, sessions)
+
+	rec := doMe(h, "Bearer good-token")
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
+	}
+	if strings.Contains(rec.Body.String(), "connection refused") {
+		t.Errorf("response leaks internal error: %q", rec.Body.String())
 	}
 }

@@ -123,9 +123,8 @@ type signInRequest struct {
 }
 
 type signInResponse struct {
-	Token     string    `json:"token"`
-	ExpiresAt time.Time `json:"expires_at"`
-	UserID    string    `json:"user_id"`
+	Token  string `json:"token"`
+	UserID string `json:"user_id"`
 }
 
 func (h *AuthHandler) SignIn(w http.ResponseWriter, r *http.Request) {
@@ -198,7 +197,8 @@ func (h *AuthHandler) SignIn(w http.ResponseWriter, r *http.Request) {
 	h.logger.Info("signin: success", "user_id", user.ID)
 
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(signInResponse{Token: token, ExpiresAt: expiresAt}); err != nil {
+	if err := json.NewEncoder(w).Encode(
+		signInResponse{Token: token, UserID: user.ID}); err != nil {
 		h.logger.Error("signin: encode response", "err", err)
 	}
 }
@@ -240,6 +240,7 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewEncoder(w).Encode(user); err != nil {
 		h.logger.Error("me: encode response", "err", err)
 	}
+	h.logger.Info("logged-in", "user_id", userID)
 }
 
 // newSessionToken returns a random token for the client and its SHA-256 hash for the database.
