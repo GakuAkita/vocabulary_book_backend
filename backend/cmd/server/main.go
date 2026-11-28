@@ -31,10 +31,10 @@ func main() {
 	mux := http.NewServeMux()
 	logger := slog.Default()
 	userRepo := postgres.NewUserRepository(db)
-	noteRepo := postgres
+	noteRepo := postgres.NewNoteRepository(db)
 	sessionRepo := postgres.NewSessionRepository(db)
 	authHandler := handler.NewAuthHandler(logger, userRepo, sessionRepo)
-	noteHandler := handler.NewNoteHandler(logger, n)
+	noteHandler := handler.NewNoteHandler(logger, noteRepo)
 
 	// Per IP: 5 attempts at once, then 1 more every 12 seconds (5 per minute).
 	// Shared by signup and signin, so switching endpoints doesn't give extra tries.
@@ -42,7 +42,13 @@ func main() {
 	mux.Handle("POST /signup", authLimiter.Limit(http.HandlerFunc(authHandler.Signup)))
 	mux.Handle("POST /signin", authLimiter.Limit(http.HandlerFunc(authHandler.SignIn)))
 	mux.Handle("GET /me", authLimiter.Limit(http.HandlerFunc(authHandler.Me)))
-	mux.Handle("GET /api/v1/note", authLimiter.Limit(http.HandlerFunc()))
+
+	// Signed-in routes: RequireAuth checks the token and gives the handler the user ID.
+	requireAuth := handler.RequireAuth(logger, sessionRepo)
+	mux.Handle("POST /api/v1/note", requireAuth(http.HandlerFunc(noteHandler.Create)))
+	mux.Handle("GET /api/v1/note", requireAuth(http.HandlerFunc(noteHandler.List)))
+	mux.Handle("GET /api/v1/note/{id}", requireAuth(http.HandlerFunc(noteHandler.Get)))
+	mux.Handle("DELETE /api/v1/note/{id}", requireAuth(http.HandlerFunc(noteHandler.Delete)))
 
 	log.Println("Listening on :8080")
 	log.Fatal(http.ListenAndServe(":8080", withTimeout(mux, 5*time.Second)))
