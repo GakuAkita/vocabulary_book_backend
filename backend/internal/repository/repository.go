@@ -25,6 +25,9 @@ type UserRepository interface {
 // SessionRepository saves login sessions. Only the token's hash is stored.
 type SessionRepository interface {
 	Create(ctx context.Context, tokenHash string, userID string, expiresAt time.Time) error
+	// Refresh extends a valid session and returns its user ID.
+	// Returns ErrNotFound if the token doesn't exist or has expired.
+	Refresh(ctx context.Context, tokenHash string, expiresAt time.Time) (string, error)
 }
 
 type NoteRepository interface {

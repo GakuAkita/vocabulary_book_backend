@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"vocabbackend/internal/repository"
@@ -25,4 +26,20 @@ func (r *SessionRepository) Create(ctx context.Context, tokenHash, userID string
 		tokenHash, userID, expiresAt,
 	)
 	return err
+}
+
+// Refresh checks and extends the session in one statement, so it can't expire in between.
+func (r *SessionRepository) Refresh(ctx context.Context, tokenHash string, expiresAt time.Time) (string, error) {
+	var userID string
+	err := r.db.QueryRowContext(ctx,
+		`UPDATE sessions
+		 SET expires_at = $2
+		 WHERE token_hash = $1 AND expires_at > now()
+		 RETURNING user_id`,
+		tokenHash, expiresAt,
+	).Scan(&userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", repository.ErrNotFound
+	}
+	return userID, err
 }

@@ -125,6 +125,7 @@ type signInRequest struct {
 type signInResponse struct {
 	Token     string    `json:"token"`
 	ExpiresAt time.Time `json:"expires_at"`
+	UserID    string    `json:"user_id"`
 }
 
 func (h *AuthHandler) SignIn(w http.ResponseWriter, r *http.Request) {
@@ -199,6 +200,45 @@ func (h *AuthHandler) SignIn(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(signInResponse{Token: token, ExpiresAt: expiresAt}); err != nil {
 		h.logger.Error("signin: encode response", "err", err)
+	}
+}
+
+// Me returns the signed-in user and slides the session's expiry forward.
+func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	// ------- Read token -------
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || token == "" {
+		h.logger.Info("me: missing token")
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	// ------- Check and extend session -------
+	userID, err := h.sessionRepo.Refresh(ctx, hashToken(token), time.Now().Add(sessionDuration))
+	if errors.Is(err, repository.ErrNotFound) {
+		h.logger.Info("me: invalid or expired session")
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if err != nil {
+		h.logger.Error("me: refresh session", "err", err)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	// ------- Load user -------
+	user, err := h.userRepo.GetUserByUserID(ctx, userID)
+	if err != nil {
+		h.logger.Error("me: get user", "err", err, "user_id", userID)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(user); err != nil {
+		h.logger.Error("me: encode response", "err", err)
 	}
 }
 

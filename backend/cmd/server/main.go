@@ -39,6 +39,7 @@ func main() {
 	authLimiter := handler.NewRateLimiter(12*time.Second, 5)
 	mux.Handle("POST /signup", authLimiter.Limit(http.HandlerFunc(authHandler.Signup)))
 	mux.Handle("POST /signin", authLimiter.Limit(http.HandlerFunc(authHandler.SignIn)))
+	mux.Handle("GET /me", authLimiter.Limit(http.HandlerFunc(authHandler.Me)))
 
 	log.Println("Listening on :8080")
 	log.Fatal(http.ListenAndServe(":8080", withTimeout(mux, 5*time.Second)))
