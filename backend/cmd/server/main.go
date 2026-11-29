@@ -13,6 +13,18 @@ import (
 	"vocabbackend/internal/repository/postgres"
 )
 
+// newLogger prints Info and above by default. Set LOG_LEVEL=debug to also print Debug.
+// It also becomes the default, so plain slog.Debug(...) calls use the same level.
+func newLogger() *slog.Logger {
+	level := slog.LevelInfo
+	if os.Getenv("LOG_LEVEL") == "debug" {
+		level = slog.LevelDebug
+	}
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+	slog.SetDefault(logger)
+	return logger
+}
+
 func main() {
 	databaseURL := os.Getenv("DATABASE_URL")
 	if databaseURL == "" {
@@ -29,7 +41,7 @@ func main() {
 	// https://www.reddit.com/r/golang/comments/1l3ypj6/is_httpservemux_even_needed/
 	// https://stackoverflow.com/questions/36248946/should-i-use-servemux-or-http-directly-in-golang
 	mux := http.NewServeMux()
-	logger := slog.Default()
+	logger := newLogger()
 	userRepo := postgres.NewUserRepository(db)
 	noteRepo := postgres.NewNoteRepository(db)
 	sessionRepo := postgres.NewSessionRepository(db)

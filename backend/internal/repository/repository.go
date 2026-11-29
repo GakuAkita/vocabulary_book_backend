@@ -34,8 +34,9 @@ type SessionRepository interface {
 type NoteRepository interface {
 	Create(ctx context.Context, userID string, notes []model.Note) ([]model.Note, error)
 	Update(ctx context.Context, userID string, notes []model.Note) ([]model.Note, error)
-	Get(ctx context.Context, userID string, id []string) ([]model.Note, error)
+	Get(ctx context.Context, userID string, ids []string) ([]model.Note, error)
 	Delete(ctx context.Context, userID string, ids []string) error
+	Query(ctx context.Context, userID string, query model.NoteQuery) ([]model.Note, error)
 }
 
 type VocabRepository interface {

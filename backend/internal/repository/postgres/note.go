@@ -117,6 +117,10 @@ func (r *NoteRepository) Get(ctx context.Context, userID string, ids []string) (
 	return notes, rows.Err()
 }
 
+func (r *NoteRepository) Query(ctx context.Context, userID string, query model.NoteQuery) ([]model.Note, error) {
+	return nil, nil
+}
+
 // Delete removes the notes.
 // Returns ErrNotFound (wrapped with the ID) if a note doesn't exist or isn't the user's.
 func (r *NoteRepository) Delete(ctx context.Context, userID string, ids []string) error {

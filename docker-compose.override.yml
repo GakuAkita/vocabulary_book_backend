@@ -8,6 +8,9 @@ services:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
 
   backend:
+    environment:
+      # Print logger.Debug(...) lines too. Unset in prod, so the Pi logs Info and above.
+      LOG_LEVEL: debug
     ports:
       # API on localhost:18080 for this PC (and the Android emulator via 10.0.2.2:18080).
       # Host port 18080 -> container port 8080 (the backend still listens on 8080 inside).

@@ -78,6 +78,7 @@ func (h *NoteHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, h.logger, http.StatusCreated, saved)
+	h.logger.Info("returned notes")
 }
 
 func (h *NoteHandler) Update(w http.ResponseWriter, r *http.Request) {
@@ -89,6 +90,9 @@ func (h *NoteHandler) Update(w http.ResponseWriter, r *http.Request) {
 // so users can't probe which IDs exist.
 func (h *NoteHandler) Get(w http.ResponseWriter, r *http.Request) {
 	userID := userIDFrom(r.Context())
+
+	q := r.URL.Query()
+	h.logger.Debug("note get", "query", q)
 	ids := r.URL.Query()["id"]
 
 	if len(ids) == 0 {
