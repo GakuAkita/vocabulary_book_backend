@@ -45,10 +45,10 @@ func main() {
 
 	// Signed-in routes: RequireAuth checks the token and gives the handler the user ID.
 	requireAuth := handler.RequireAuth(logger, sessionRepo)
-	mux.Handle("POST /api/v1/note", requireAuth(http.HandlerFunc(noteHandler.Create)))
-	mux.Handle("GET /api/v1/note", requireAuth(http.HandlerFunc(noteHandler.List)))
-	mux.Handle("GET /api/v1/note/{id}", requireAuth(http.HandlerFunc(noteHandler.Get)))
-	mux.Handle("DELETE /api/v1/note/{id}", requireAuth(http.HandlerFunc(noteHandler.Delete)))
+	mux.Handle("POST /api/v1/note/", requireAuth(http.HandlerFunc(noteHandler.Create)))
+	mux.Handle("PUT /api/v1/note/", requireAuth(http.HandlerFunc(noteHandler.Update)))
+	mux.Handle("GET /api/v1/note/", requireAuth(http.HandlerFunc(noteHandler.Get)))
+	mux.Handle("DELETE /api/v1/note/", requireAuth(http.HandlerFunc(noteHandler.Delete)))
 
 	log.Println("Listening on :8080")
 	log.Fatal(http.ListenAndServe(":8080", withTimeout(mux, 5*time.Second)))

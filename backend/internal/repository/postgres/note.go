@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -27,17 +28,67 @@ func NewNoteRepository(db *sql.DB) *NoteRepository {
 var _ repository.NoteRepository = (*NoteRepository)(nil)
 
 // Every query filters by user_id, so a user can only ever touch their own notes.
+// Create, Update and Delete run in one transaction: either every note is saved, or none.
 
-func (r *NoteRepository) Create(ctx context.Context, userID, text string) (model.Note, error) {
-	n := model.Note{Text: text}
-	err := r.db.QueryRowContext(ctx,
-		`INSERT INTO note (user_id, text) VALUES ($1, $2) RETURNING id, created_at, updated_at`,
-		userID, text,
-	).Scan(&n.ID, &n.CreatedAt, &n.UpdatedAt)
-	return n, err
+// Create inserts the notes with the IDs the client chose.
+// Returns ErrNoteExists (wrapped with the ID) if an ID is already used.
+func (r *NoteRepository) Create(ctx context.Context, userID string, notes []model.Note) ([]model.Note, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback() // undoes everything if we return before Commit
+
+	saved := make([]model.Note, 0, len(notes))
+	for _, n := range notes {
+		var s model.Note
+		err := tx.QueryRowContext(ctx,
+			`INSERT INTO note (id, user_id, text) VALUES ($1, $2, $3)
+			RETURNING id, text, created_at, updated_at`,
+			n.ID, userID, n.Text,
+		).Scan(&s.ID, &s.Text, &s.CreatedAt, &s.UpdatedAt)
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
+			return nil, fmt.Errorf("note %s: %w", n.ID, repository.ErrNoteExists)
+		}
+		if err != nil {
+			return nil, err
+		}
+		saved = append(saved, s)
+	}
+	return saved, tx.Commit()
 }
 
-func (r *NoteRepository) Get(ctx context.Context, userID, id string) (model.Note, error) {
+// Update changes the text of existing notes.
+// Returns ErrNotFound (wrapped with the ID) if a note doesn't exist or isn't the user's.
+func (r *NoteRepository) Update(ctx context.Context, userID string, notes []model.Note) ([]model.Note, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	saved := make([]model.Note, 0, len(notes))
+	for _, n := range notes {
+		var s model.Note
+		err := tx.QueryRowContext(ctx,
+			`UPDATE note SET text = $1, updated_at = CURRENT_TIMESTAMP
+			WHERE id = $2 AND user_id = $3
+			RETURNING id, text, created_at, updated_at`,
+			n.Text, n.ID, userID,
+		).Scan(&s.ID, &s.Text, &s.CreatedAt, &s.UpdatedAt)
+		if errors.Is(err, sql.ErrNoRows) || isInvalidID(err) {
+			return nil, fmt.Errorf("note %s: %w", n.ID, repository.ErrNotFound)
+		}
+		if err != nil {
+			return nil, err
+		}
+		saved = append(saved, s)
+	}
+	return saved, tx.Commit()
+}
+
+func (r *NoteRepository) Get(ctx context.Context, userID, id []string) (model.Note, error) {
 	var n model.Note
 	err := r.db.QueryRowContext(ctx,
 		`SELECT id, text, created_at, updated_at FROM note WHERE id = $1 AND user_id = $2`,
@@ -49,47 +100,35 @@ func (r *NoteRepository) Get(ctx context.Context, userID, id string) (model.Note
 	return n, err
 }
 
-// List returns the user's notes, newest first.
-func (r *NoteRepository) List(ctx context.Context, userID string) ([]model.Note, error) {
-	rows, err := r.db.QueryContext(ctx,
-		`SELECT id, text, created_at, updated_at FROM note WHERE user_id = $1 ORDER BY created_at DESC`,
-		userID,
-	)
+// Delete removes the notes.
+// Returns ErrNotFound (wrapped with the ID) if a note doesn't exist or isn't the user's.
+func (r *NoteRepository) Delete(ctx context.Context, userID string, ids []string) error {
+	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	defer rows.Close()
+	defer tx.Rollback()
 
-	notes := []model.Note{} // not nil, so the JSON is [] instead of null
-	for rows.Next() {
-		var n model.Note
-		if err := rows.Scan(&n.ID, &n.Text, &n.CreatedAt, &n.UpdatedAt); err != nil {
-			return nil, err
+	for _, id := range ids {
+		result, err := tx.ExecContext(ctx,
+			`DELETE FROM note WHERE id = $1 AND user_id = $2`,
+			id, userID,
+		)
+		if isInvalidID(err) {
+			return fmt.Errorf("note %s: %w", id, repository.ErrNotFound)
 		}
-		notes = append(notes, n)
+		if err != nil {
+			return err
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return fmt.Errorf("note %s: %w", id, repository.ErrNotFound)
+		}
 	}
-	return notes, rows.Err()
-}
-
-func (r *NoteRepository) Delete(ctx context.Context, userID, id string) error {
-	result, err := r.db.ExecContext(ctx,
-		`DELETE FROM note WHERE id = $1 AND user_id = $2`,
-		id, userID,
-	)
-	if isInvalidID(err) {
-		return repository.ErrNotFound
-	}
-	if err != nil {
-		return err
-	}
-	n, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return repository.ErrNotFound
-	}
-	return nil
+	return tx.Commit()
 }
 
 // isInvalidID reports whether err means the id wasn't a valid UUID.

@@ -12,6 +12,7 @@ import (
 var (
 	ErrNotFound   = errors.New("not found")
 	ErrEmailTaken = errors.New("email already taken")
+	ErrNoteExists = errors.New("note already exists")
 )
 
 // UserRepository saves and loads users. It doesn't say which database is used.
@@ -31,10 +32,10 @@ type SessionRepository interface {
 }
 
 type NoteRepository interface {
-	Create(ctx context.Context, userID string, text string) (model.Note, error)
-	Get(ctx context.Context, userID string, id string) (model.Note, error)
-	List(ctx context.Context, userID string) ([]model.Note, error)
-	Delete(ctx context.Context, userID string, id string) error
+	Create(ctx context.Context, userID string, notes []model.Note) ([]model.Note, error)
+	Update(ctx context.Context, userID string, notes []model.Note) ([]model.Note, error)
+	Get(ctx context.Context, userID string, id []string) ([]model.Note, error)
+	Delete(ctx context.Context, userID string, ids []string) error
 }
 
 type VocabRepository interface {

@@ -7,10 +7,12 @@ import (
 	"net/http"
 	"strings"
 
+	"vocabbackend/internal/model"
 	"vocabbackend/internal/repository"
 )
 
-// All NoteHandler methods must be wrapped by RequireAuth, which provides the user ID.
+// NoteHandler handles note operations. All methods must be wrapped by RequireAuth,
+// which provides the user ID.
 type NoteHandler struct {
 	logger   *slog.Logger
 	noteRepo repository.NoteRepository
@@ -23,45 +25,63 @@ func NewNoteHandler(logger *slog.Logger, noteRepo repository.NoteRepository) *No
 	}
 }
 
-type createNoteRequest struct {
-	Text string `json:"text"`
-}
+// maxNotesPerRequest caps how many notes one create request may contain.
+const maxNotesPerRequest = 100
 
+// Create always takes a JSON array, even for one note: [{"id": "...", "text": "..."}].
+// The client chooses each note's UUID. Either all notes are saved, or none.
 func (h *NoteHandler) Create(w http.ResponseWriter, r *http.Request) {
 	userID := userIDFrom(r.Context())
 
-	var req createNoteRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MB
+	var notes []model.Note
+	if err := json.NewDecoder(r.Body).Decode(&notes); err != nil {
 		h.logger.Warn("note create: invalid body", "err", err)
-		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		http.Error(w, "Invalid request body: expected a JSON array of notes", http.StatusBadRequest)
 		return
 	}
-	if strings.TrimSpace(req.Text) == "" {
-		http.Error(w, "Text is required", http.StatusBadRequest)
+	if len(notes) == 0 {
+		http.Error(w, "At least one note is required", http.StatusBadRequest)
+		return
+	}
+	if len(notes) > maxNotesPerRequest {
+		http.Error(w, "Too many notes in one request", http.StatusRequestEntityTooLarge)
 		return
 	}
 
-	note, err := h.noteRepo.Create(r.Context(), userID, req.Text)
+	seen := make(map[string]bool, len(notes))
+	for _, n := range notes {
+		if !validUUID(n.ID) {
+			http.Error(w, "Invalid note id: "+n.ID, http.StatusBadRequest)
+			return
+		}
+		if seen[n.ID] {
+			http.Error(w, "Duplicate note id: "+n.ID, http.StatusBadRequest)
+			return
+		}
+		seen[n.ID] = true
+		if strings.TrimSpace(n.Text) == "" {
+			http.Error(w, "Text is required for note "+n.ID, http.StatusBadRequest)
+			return
+		}
+	}
+
+	saved, err := h.noteRepo.Create(r.Context(), userID, notes)
+	if errors.Is(err, repository.ErrNoteExists) {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
 	if err != nil {
 		h.logger.Error("note create", "err", err, "user_id", userID)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
 
-	writeJSON(w, h.logger, http.StatusCreated, note)
+	writeJSON(w, h.logger, http.StatusCreated, saved)
 }
 
-func (h *NoteHandler) List(w http.ResponseWriter, r *http.Request) {
-	userID := userIDFrom(r.Context())
+func (h *NoteHandler) Update(w http.ResponseWriter, r *http.Request) {
 
-	notes, err := h.noteRepo.List(r.Context(), userID)
-	if err != nil {
-		h.logger.Error("note list", "err", err, "user_id", userID)
-		http.Error(w, "Internal server error", http.StatusInternalServerError)
-		return
-	}
-
-	writeJSON(w, h.logger, http.StatusOK, notes)
 }
 
 func (h *NoteHandler) Get(w http.ResponseWriter, r *http.Request) {
@@ -87,7 +107,7 @@ func (h *NoteHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	userID := userIDFrom(r.Context())
 	id := r.PathValue("id")
 
-	err := h.noteRepo.Delete(r.Context(), userID, id)
+	err := h.noteRepo.Delete(r.Context(), userID, []string{id})
 	if errors.Is(err, repository.ErrNotFound) {
 		http.Error(w, "Note not found", http.StatusNotFound)
 		return
