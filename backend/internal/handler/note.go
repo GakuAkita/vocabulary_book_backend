@@ -84,23 +84,36 @@ func (h *NoteHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 }
 
+// Get returns the notes whose IDs are in the query string: ?id=a&id=b.
+// Notes that don't exist or belong to someone else are simply left out,
+// so users can't probe which IDs exist.
 func (h *NoteHandler) Get(w http.ResponseWriter, r *http.Request) {
 	userID := userIDFrom(r.Context())
-	id := r.PathValue("id") // from the {id} in the route pattern
+	ids := r.URL.Query()["id"]
 
-	note, err := h.noteRepo.Get(r.Context(), userID, id)
-	// Someone else's note also gives 404, so users can't probe which IDs exist.
-	if errors.Is(err, repository.ErrNotFound) {
-		http.Error(w, "Note not found", http.StatusNotFound)
+	if len(ids) == 0 {
+		http.Error(w, "At least one id is required", http.StatusBadRequest)
 		return
 	}
+	if len(ids) > maxNotesPerRequest {
+		http.Error(w, "Too many ids in one request", http.StatusBadRequest)
+		return
+	}
+	for _, id := range ids {
+		if !validUUID(id) {
+			http.Error(w, "Invalid note id: "+id, http.StatusBadRequest)
+			return
+		}
+	}
+
+	notes, err := h.noteRepo.Get(r.Context(), userID, ids)
 	if err != nil {
-		h.logger.Error("note get", "err", err, "user_id", userID, "note_id", id)
+		h.logger.Error("note get", "err", err, "user_id", userID)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
 
-	writeJSON(w, h.logger, http.StatusOK, note)
+	writeJSON(w, h.logger, http.StatusOK, notes)
 }
 
 func (h *NoteHandler) Delete(w http.ResponseWriter, r *http.Request) {

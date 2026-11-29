@@ -88,16 +88,33 @@ func (r *NoteRepository) Update(ctx context.Context, userID string, notes []mode
 	return saved, tx.Commit()
 }
 
-func (r *NoteRepository) Get(ctx context.Context, userID, id []string) (model.Note, error) {
-	var n model.Note
-	err := r.db.QueryRowContext(ctx,
-		`SELECT id, text, created_at, updated_at FROM note WHERE id = $1 AND user_id = $2`,
-		id, userID,
-	).Scan(&n.ID, &n.Text, &n.CreatedAt, &n.UpdatedAt)
-	if errors.Is(err, sql.ErrNoRows) || isInvalidID(err) {
-		return n, repository.ErrNotFound
+// Get returns the user's notes with the given IDs, newest first, in one query.
+// IDs that don't exist or belong to someone else are left out of the result.
+// It's a single read, so it needs no transaction.
+func (r *NoteRepository) Get(ctx context.Context, userID string, ids []string) ([]model.Note, error) {
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT id, text, created_at, updated_at FROM note
+		WHERE id = ANY($1) AND user_id = $2
+		ORDER BY created_at DESC`,
+		ids, userID,
+	)
+	if isInvalidID(err) {
+		return nil, repository.ErrNotFound
 	}
-	return n, err
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	notes := make([]model.Note, 0, len(ids)) // not nil, so the JSON is [] instead of null
+	for rows.Next() {
+		var n model.Note
+		if err := rows.Scan(&n.ID, &n.Text, &n.CreatedAt, &n.UpdatedAt); err != nil {
+			return nil, err
+		}
+		notes = append(notes, n)
+	}
+	return notes, rows.Err()
 }
 
 // Delete removes the notes.
