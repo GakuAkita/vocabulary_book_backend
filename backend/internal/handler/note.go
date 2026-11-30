@@ -120,6 +120,39 @@ func (h *NoteHandler) Get(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, h.logger, http.StatusOK, notes)
 }
 
+// Query returns the user's notes filtered by the query string:
+// ?limit=20&start_created_at=...&end_created_at=...&start_updated_at=...&end_updated_at=...
+// Every parameter is optional. Times are RFC3339.
+func (h *NoteHandler) Query(w http.ResponseWriter, r *http.Request) {
+	userID := userIDFrom(r.Context())
+
+	p := paramParser{q: r.URL.Query()}
+	query := model.NoteQuery{
+		Limit:          p.Int("limit", maxNotesPerRequest),
+		StartCreatedAt: p.Time("start_created_at"),
+		EndCreatedAt:   p.Time("end_created_at"),
+		StartUpdatedAt: p.Time("start_updated_at"),
+		EndUpdatedAt:   p.Time("end_updated_at"),
+	}
+	if p.err != nil {
+		http.Error(w, p.err.Error(), http.StatusBadRequest)
+		return
+	}
+	if query.Limit < 1 || query.Limit > maxNotesPerRequest {
+		http.Error(w, "limit must be between 1 and 100", http.StatusBadRequest)
+		return
+	}
+
+	notes, err := h.noteRepo.Query(r.Context(), userID, query)
+	if err != nil {
+		h.logger.Error("note query", "err", err, "user_id", userID)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, h.logger, http.StatusOK, notes)
+}
+
 func (h *NoteHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	userID := userIDFrom(r.Context())
 	id := r.PathValue("id")

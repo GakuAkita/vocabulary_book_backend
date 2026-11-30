@@ -59,7 +59,8 @@ func main() {
 	requireAuth := handler.RequireAuth(logger, sessionRepo)
 	mux.Handle("POST /api/v1/note/", requireAuth(http.HandlerFunc(noteHandler.Create)))
 	mux.Handle("PUT /api/v1/note/", requireAuth(http.HandlerFunc(noteHandler.Update)))
-	mux.Handle("GET /api/v1/note/", requireAuth(http.HandlerFunc(noteHandler.Get)))
+	mux.Handle("GET /api/v1/note/{$}", requireAuth(http.HandlerFunc(noteHandler.Get)))
+	mux.Handle("GET /api/v1/note/query/", requireAuth(http.HandlerFunc(noteHandler.Query)))
 	mux.Handle("DELETE /api/v1/note/", requireAuth(http.HandlerFunc(noteHandler.Delete)))
 
 	log.Println("Listening on :8080")
