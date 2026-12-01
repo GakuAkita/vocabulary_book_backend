@@ -265,3 +265,114 @@ func TestNoteGet_RepoError(t *testing.T) {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
 	}
 }
+
+// ------- Query -------
+
+func doQueryNotes(h *NoteHandler, query string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/note/query/"+query, nil)
+	rec := httptest.NewRecorder()
+	h.Query(rec, withUser(req))
+	return rec
+}
+
+func TestNoteQuery_Success(t *testing.T) {
+	repo := &fakeNoteRepo{notes: []model.Note{{ID: testNoteA, Text: "apple"}}}
+	h := newTestNoteHandler(repo)
+
+	rec := doQueryNotes(h, "?limit=20"+
+		"&start_created_at=2026-11-01T00:00:00Z&end_created_at=2026-11-30T00:00:00Z"+
+		"&start_updated_at=2026-11-02T00:00:00Z&end_updated_at=2026-11-29T00:00:00Z")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body)
+	}
+	if repo.gotUserID != testUserID {
+		t.Errorf("repo got user ID %q, want %q", repo.gotUserID, testUserID)
+	}
+
+	want := model.NoteQuery{
+		Limit:          20,
+		StartCreatedAt: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+		EndCreatedAt:   time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC),
+		StartUpdatedAt: time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC),
+		EndUpdatedAt:   time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC),
+	}
+	got := repo.gotQuery
+	if got == nil {
+		t.Fatal("repo.Query was not called")
+	}
+	if got.Limit != want.Limit ||
+		!got.StartCreatedAt.Equal(want.StartCreatedAt) || !got.EndCreatedAt.Equal(want.EndCreatedAt) ||
+		!got.StartUpdatedAt.Equal(want.StartUpdatedAt) || !got.EndUpdatedAt.Equal(want.EndUpdatedAt) {
+		t.Errorf("repo got query %+v, want %+v", *got, want)
+	}
+
+	var notes []model.Note
+	if err := json.NewDecoder(rec.Body).Decode(&notes); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(notes) != 1 || notes[0].ID != testNoteA {
+		t.Errorf("response = %+v, want only note %s", notes, testNoteA)
+	}
+}
+
+// With no parameters, limit is the max and every time filter is off (zero).
+func TestNoteQuery_Defaults(t *testing.T) {
+	repo := &fakeNoteRepo{notes: []model.Note{}}
+	h := newTestNoteHandler(repo)
+
+	rec := doQueryNotes(h, "")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body)
+	}
+	if repo.gotQuery == nil {
+		t.Fatal("repo.Query was not called")
+	}
+	if want := (model.NoteQuery{Limit: maxNotesPerRequest}); *repo.gotQuery != want {
+		t.Errorf("repo got query %+v, want %+v", *repo.gotQuery, want)
+	}
+	if body := strings.TrimSpace(rec.Body.String()); body != "[]" {
+		t.Errorf("body = %s, want []", body)
+	}
+}
+
+func TestNoteQuery_BadRequest(t *testing.T) {
+	tests := []struct {
+		name  string
+		query string
+	}{
+		{"limit not a number", "?limit=abc"},
+		{"limit zero", "?limit=0"},
+		{"limit negative", "?limit=-1"},
+		{"limit too large", fmt.Sprintf("?limit=%d", maxNotesPerRequest+1)},
+		{"invalid start_created_at", "?start_created_at=yesterday"},
+		{"invalid end_created_at", "?end_created_at=2026-11-30"},
+		{"invalid start_updated_at", "?start_updated_at=abc"},
+		{"invalid end_updated_at", "?end_updated_at=abc"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &fakeNoteRepo{}
+			rec := doQueryNotes(newTestNoteHandler(repo), tt.query)
+
+			if rec.Code != http.StatusBadRequest {
+				t.Errorf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body)
+			}
+			if repo.gotQuery != nil {
+				t.Errorf("repo.Query was called with %+v, want no call", *repo.gotQuery)
+			}
+		})
+	}
+}
+
+func TestNoteQuery_RepoError(t *testing.T) {
+	h := newTestNoteHandler(&fakeNoteRepo{err: errors.New("connection lost")})
+
+	rec := doQueryNotes(h, "")
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
+	}
+}

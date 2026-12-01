@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -117,8 +118,51 @@ func (r *NoteRepository) Get(ctx context.Context, userID string, ids []string) (
 	return notes, rows.Err()
 }
 
+// Query returns up to query.Limit of the user's notes, newest first.
+// Each time filter is skipped when it's the zero time. Start times are inclusive
+// and end times exclusive, so a client can page backwards by passing the oldest
+// created_at it received as the next end_created_at without getting duplicates.
 func (r *NoteRepository) Query(ctx context.Context, userID string, query model.NoteQuery) ([]model.Note, error) {
-	return nil, nil
+	// A NULL parameter turns its condition off: ($2 IS NULL OR ...) is then always true.
+	// This keeps the SQL fixed instead of building the WHERE clause as a string.
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT id, text, created_at, updated_at FROM note
+		WHERE user_id = $1
+		AND ($2::timestamptz IS NULL OR created_at >= $2)
+		AND ($3::timestamptz IS NULL OR created_at <  $3)
+		AND ($4::timestamptz IS NULL OR updated_at >= $4)
+		AND ($5::timestamptz IS NULL OR updated_at <  $5)
+		ORDER BY created_at DESC
+		LIMIT $6`,
+		userID,
+		nullIfZero(query.StartCreatedAt),
+		nullIfZero(query.EndCreatedAt),
+		nullIfZero(query.StartUpdatedAt),
+		nullIfZero(query.EndUpdatedAt),
+		query.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	notes := make([]model.Note, 0) // not nil, so the JSON is [] instead of null
+	for rows.Next() {
+		var n model.Note
+		if err := rows.Scan(&n.ID, &n.Text, &n.CreatedAt, &n.UpdatedAt); err != nil {
+			return nil, err
+		}
+		notes = append(notes, n)
+	}
+	return notes, rows.Err()
+}
+
+// nullIfZero turns the zero time into nil, which is sent to Postgres as NULL.
+func nullIfZero(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t
 }
 
 // Delete removes the notes.

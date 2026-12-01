@@ -150,6 +150,7 @@ func (h *NoteHandler) Query(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.logger.Debug("Query process has ended!", "notes", notes)
 	writeJSON(w, h.logger, http.StatusOK, notes)
 }
 
