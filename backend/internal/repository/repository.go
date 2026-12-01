@@ -29,6 +29,9 @@ type SessionRepository interface {
 	// Refresh extends a valid session and returns its user ID.
 	// Returns ErrNotFound if the token doesn't exist or has expired.
 	Refresh(ctx context.Context, tokenHash string, expiresAt time.Time) (string, error)
+
+	// Delete removes the session. Deleting a token that doesn't exist is not an error.
+	Delete(ctx context.Context, tokenHash string) error
 }
 
 type NoteRepository interface {

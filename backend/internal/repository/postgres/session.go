@@ -43,3 +43,11 @@ func (r *SessionRepository) Refresh(ctx context.Context, tokenHash string, expir
 	}
 	return userID, err
 }
+
+func (r *SessionRepository) Delete(ctx context.Context, tokenHash string) error {
+	_, err := r.db.ExecContext(ctx,
+		`DELETE FROM sessions WHERE token_hash = $1`,
+		tokenHash,
+	)
+	return err
+}

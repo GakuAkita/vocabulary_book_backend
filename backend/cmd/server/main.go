@@ -45,14 +45,17 @@ func main() {
 	userRepo := postgres.NewUserRepository(db)
 	noteRepo := postgres.NewNoteRepository(db)
 	sessionRepo := postgres.NewSessionRepository(db)
+	vocabRepo := postgres.NewVocabRepository(db)
 	authHandler := handler.NewAuthHandler(logger, userRepo, sessionRepo)
 	noteHandler := handler.NewNoteHandler(logger, noteRepo)
+	vocabHandler := handler.NewVocabHandler(logger, vocabRepo)
 
 	// Per IP: 5 attempts at once, then 1 more every 12 seconds (5 per minute).
 	// Shared by signup and signin, so switching endpoints doesn't give extra tries.
 	authLimiter := handler.NewRateLimiter(12*time.Second, 5)
 	mux.Handle("POST /signup", authLimiter.Limit(http.HandlerFunc(authHandler.Signup)))
 	mux.Handle("POST /signin", authLimiter.Limit(http.HandlerFunc(authHandler.SignIn)))
+	mux.Handle("POST /signout", authLimiter.Limit(http.HandlerFunc(authHandler.SignOut)))
 	mux.Handle("GET /me", authLimiter.Limit(http.HandlerFunc(authHandler.Me)))
 
 	// Signed-in routes: RequireAuth checks the token and gives the handler the user ID.
@@ -62,6 +65,11 @@ func main() {
 	mux.Handle("GET /api/v1/note/{$}", requireAuth(http.HandlerFunc(noteHandler.Get)))
 	mux.Handle("GET /api/v1/note/query/", requireAuth(http.HandlerFunc(noteHandler.Query)))
 	mux.Handle("DELETE /api/v1/note/", requireAuth(http.HandlerFunc(noteHandler.Delete)))
+
+	mux.Handle("POST /api/v1/vocab/", requireAuth(http.HandlerFunc(vocabHandler.Create)))
+	mux.Handle("GET /api/v1/vocab/search/", requireAuth(http.HandlerFunc(vocabHandler.Search)))
+	mux.Handle("GET /api/v1/vocab/{id}", requireAuth(http.HandlerFunc(vocabHandler.Get)))
+	mux.Handle("DELETE /api/v1/vocab/{id}", requireAuth(http.HandlerFunc(vocabHandler.Delete)))
 
 	log.Println("Listening on :8080")
 	log.Fatal(http.ListenAndServe(":8080", withTimeout(mux, 5*time.Second)))

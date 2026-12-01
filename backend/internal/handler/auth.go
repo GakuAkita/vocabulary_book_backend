@@ -243,6 +243,31 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 	h.logger.Info("logged-in", "user_id", userID)
 }
 
+// SignOut deletes the session for the token.
+// An unknown or expired token still counts as signed out, so retries are safe.
+func (h *AuthHandler) SignOut(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	// ------- Read token -------
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || token == "" {
+		h.logger.Info("signout: missing token")
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	// ------- Delete session -------
+	err := h.sessionRepo.Delete(ctx, hashToken(token))
+	if err != nil {
+		h.logger.Error("signout: delete session", "err", err)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	h.logger.Info("signout: success")
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // newSessionToken returns a random token for the client and its SHA-256 hash for the database.
 // If the database leaks, the hashes can't be used to log in.
 func newSessionToken() (token string, tokenHash string, err error) {

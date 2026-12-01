@@ -301,6 +301,15 @@ func (f *fakeSessionRepo) Refresh(ctx context.Context, tokenHash string, expires
 	return s.userID, nil
 }
 
+// Delete behaves like the SQL: deleting a missing token is not an error.
+func (f *fakeSessionRepo) Delete(ctx context.Context, tokenHash string) error {
+	if f.err != nil {
+		return f.err
+	}
+	delete(f.sessions, tokenHash)
+	return nil
+}
+
 const testPassword = "correct-horse"
 
 // newTestUser returns a user whose password is testPassword.
@@ -537,6 +546,119 @@ func TestMe_SessionRepoError(t *testing.T) {
 	h := newTestAuthHandlerWithRepos(&fakeUserRepo{user: newTestUser(t)}, sessions)
 
 	rec := doMe(h, "Bearer good-token")
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
+	}
+	if strings.Contains(rec.Body.String(), "connection refused") {
+		t.Errorf("response leaks internal error: %q", rec.Body.String())
+	}
+}
+
+// doSignOut calls SignOut with the given Authorization header ("" = no header).
+func doSignOut(h *AuthHandler, authorization string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/signout", nil)
+	if authorization != "" {
+		req.Header.Set("Authorization", authorization)
+	}
+	rec := httptest.NewRecorder()
+	h.SignOut(rec, req)
+	return rec
+}
+
+func TestSignOut_Success(t *testing.T) {
+	user := newTestUser(t)
+	sessions := newFakeSessionRepo()
+	sessions.sessions[hashToken("good-token")] = fakeSession{userID: user.ID, expiresAt: time.Now().Add(time.Hour)}
+	// Same user on another device: must stay signed in.
+	sessions.sessions[hashToken("other-device")] = fakeSession{userID: user.ID, expiresAt: time.Now().Add(time.Hour)}
+	h := newTestAuthHandlerWithRepos(&fakeUserRepo{user: user}, sessions)
+
+	rec := doSignOut(h, "Bearer good-token")
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, http.StatusNoContent, rec.Body.String())
+	}
+	if _, ok := sessions.sessions[hashToken("good-token")]; ok {
+		t.Error("session still exists after sign-out")
+	}
+	if _, ok := sessions.sessions[hashToken("other-device")]; !ok {
+		t.Error("other device's session was deleted")
+	}
+
+	// The token no longer works.
+	if rec := doMe(h, "Bearer good-token"); rec.Code != http.StatusUnauthorized {
+		t.Errorf("Me after sign-out: status = %d, want %d", rec.Code, http.StatusUnauthorized)
+	}
+
+	// Retrying (e.g. the first response was lost) still succeeds.
+	if rec := doSignOut(h, "Bearer good-token"); rec.Code != http.StatusNoContent {
+		t.Errorf("second sign-out: status = %d, want %d", rec.Code, http.StatusNoContent)
+	}
+}
+
+// An unknown or expired token is already signed out, so it counts as success.
+func TestSignOut_UnknownOrExpiredToken(t *testing.T) {
+	tests := []struct {
+		name  string
+		token string
+	}{
+		{"unknown token", "made-up-token"},
+		{"expired token", "old-token"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sessions := newFakeSessionRepo()
+			sessions.sessions[hashToken("old-token")] = fakeSession{userID: "user-1", expiresAt: time.Now().Add(-time.Minute)}
+			h := newTestAuthHandlerWithRepos(&fakeUserRepo{user: newTestUser(t)}, sessions)
+
+			rec := doSignOut(h, "Bearer "+tt.token)
+
+			if rec.Code != http.StatusNoContent {
+				t.Errorf("status = %d, want %d", rec.Code, http.StatusNoContent)
+			}
+			if _, ok := sessions.sessions[hashToken(tt.token)]; ok {
+				t.Error("session still exists after sign-out")
+			}
+		})
+	}
+}
+
+func TestSignOut_BadAuthorizationHeader(t *testing.T) {
+	tests := []struct {
+		name   string
+		header string
+	}{
+		{"no header", ""},
+		{"no Bearer prefix", "good-token"},
+		{"other scheme", "Basic good-token"},
+		{"empty token", "Bearer "},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sessions := newFakeSessionRepo()
+			sessions.sessions[hashToken("good-token")] = fakeSession{userID: "user-1", expiresAt: time.Now().Add(time.Hour)}
+			h := newTestAuthHandlerWithRepos(&fakeUserRepo{user: newTestUser(t)}, sessions)
+
+			rec := doSignOut(h, tt.header)
+
+			if rec.Code != http.StatusUnauthorized {
+				t.Errorf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
+			}
+			if _, ok := sessions.sessions[hashToken("good-token")]; !ok {
+				t.Error("session was deleted by a malformed request")
+			}
+		})
+	}
+}
+
+func TestSignOut_SessionRepoError(t *testing.T) {
+	sessions := &fakeSessionRepo{err: errors.New("connection refused")}
+	h := newTestAuthHandlerWithRepos(&fakeUserRepo{user: newTestUser(t)}, sessions)
+
+	rec := doSignOut(h, "Bearer good-token")
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
