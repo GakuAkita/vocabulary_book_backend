@@ -10,3 +10,11 @@ type Vocab struct {
 	ExampleSentences string    `json:"example_sentences"`
 	Comment          string    `json:"comment"`
 }
+
+type VocabQuery struct {
+	limit          int
+	StartCreatedAt time.Time
+	EndCreatedAt   time.Time
+	StartUpdatedAt time.Time
+	EndUpdatedAt   time.Time
+}
