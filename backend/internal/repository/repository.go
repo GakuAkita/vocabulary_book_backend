@@ -43,7 +43,7 @@ type NoteRepository interface {
 }
 
 type VocabRepository interface {
-	Create(ctx context.Context, userID string, word string, exampleSentences string, comment string) (model.Vocab, error)
+	Create(ctx context.Context, userID string, vocabs []model.Vocab) ([]model.Vocab, error)
 	Get(ctx context.Context, userID string, id string) (model.Vocab, error)
 	Search(ctx context.Context, userID string, query string) ([]model.Vocab, error)
 	Delete(ctx context.Context, userID string, id string) error

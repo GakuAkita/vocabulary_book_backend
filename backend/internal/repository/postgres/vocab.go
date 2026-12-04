@@ -26,10 +26,10 @@ var _ repository.VocabRepository = (*VocabRepository)(nil)
 // Every query must filter by user_id, so a user can only ever touch their own vocab.
 
 // Create inserts a vocab entry and returns it with its ID and timestamps.
-func (r *VocabRepository) Create(ctx context.Context, userID string, word string, exampleSentences string, comment string) (model.Vocab, error) {
+func (r *VocabRepository) Create(ctx context.Context, userID string, vocabs []model.Vocab) ([]model.Vocab, error) {
 	// TODO: INSERT INTO vocabulary (user_id, word, example_sentences, comment) VALUES (...)
 	//       RETURNING id, created_at, updated_at, word, example_sentences, comment
-	return model.Vocab{}, errNotImplemented
+	return []model.Vocab{}, errNotImplemented
 }
 
 // Get returns one vocab entry. Returns ErrNotFound if it doesn't exist or belongs to another user.

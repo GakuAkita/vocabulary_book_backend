@@ -171,12 +171,3 @@ func (h *NoteHandler) Delete(w http.ResponseWriter, r *http.Request) {
 
 	w.WriteHeader(http.StatusNoContent)
 }
-
-// writeJSON sends v as JSON with the given status code.
-func writeJSON(w http.ResponseWriter, logger *slog.Logger, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(v); err != nil {
-		logger.Error("encode response", "err", err)
-	}
-}
