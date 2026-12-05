@@ -44,7 +44,8 @@ type NoteRepository interface {
 
 type VocabRepository interface {
 	Create(ctx context.Context, userID string, vocabs []model.Vocab) ([]model.Vocab, error)
-	Get(ctx context.Context, userID string, id string) (model.Vocab, error)
-	Search(ctx context.Context, userID string, query string) ([]model.Vocab, error)
-	Delete(ctx context.Context, userID string, id string) error
+	Update(ctx context.Context, userID string, vocabs []model.Vocab) ([]model.Vocab, error)
+	Get(ctx context.Context, userID string, ids []string) ([]model.Vocab, error)
+	Delete(ctx context.Context, userID string, ids []string) error
+	Query(ctx context.Context, userID string, query model.VocabQuery) ([]model.Vocab, error)
 }

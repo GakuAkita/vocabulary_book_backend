@@ -33,19 +33,13 @@ func (r *VocabRepository) Create(ctx context.Context, userID string, vocabs []mo
 }
 
 // Get returns one vocab entry. Returns ErrNotFound if it doesn't exist or belongs to another user.
-func (r *VocabRepository) Get(ctx context.Context, userID string, id string) (model.Vocab, error) {
+func (r *VocabRepository) Get(ctx context.Context, userID string, ids []string) ([]model.Vocab, error) {
 	// TODO: SELECT ... FROM vocabulary WHERE id = $1 AND user_id = $2
-	return model.Vocab{}, errNotImplemented
-}
-
-// Search returns the user's vocab entries that match the query.
-func (r *VocabRepository) Search(ctx context.Context, userID string, query string) ([]model.Vocab, error) {
-	// TODO: SELECT ... FROM vocabulary WHERE user_id = $1 AND word ILIKE ...
-	return nil, errNotImplemented
+	return []model.Vocab{}, errNotImplemented
 }
 
 // Delete removes one vocab entry.
-func (r *VocabRepository) Delete(ctx context.Context, userID string, id string) error {
+func (r *VocabRepository) Delete(ctx context.Context, userID string, ids []string) error {
 	// TODO: DELETE FROM vocabulary WHERE id = $1 AND user_id = $2
 	return errNotImplemented
 }

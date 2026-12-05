@@ -30,7 +30,7 @@ func NewVocabHandler(logger *slog.Logger, vocabRepo repository.VocabRepository) 
 
 // Create adds one vocab entry from a JSON body.
 func (h *VocabHandler) Create(w http.ResponseWriter, r *http.Request) {
-	userId := userIDFrom(r.Context())
+	userID := userIDFrom(r.Context())
 
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MB
 	var vocabs []model.Vocab
@@ -68,7 +68,7 @@ func (h *VocabHandler) Create(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	saved, err := h.vocabRepo.Create(r.Context(), userId, vocabs)
+	saved, err := h.vocabRepo.Create(r.Context(), userID, vocabs)
 	if errors.Is(err, repository.ErrNoteExists) {
 		http.Error(w, err.Error(), http.StatusConflict)
 	}
@@ -77,13 +77,13 @@ func (h *VocabHandler) Create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to create vocab", http.StatusInternalServerError)
 		return
 	}
-
-	// TODO: decode body, validate, h.vocabRepo.Create, writeJSON 201
-	http.Error(w, "Not implemented", http.StatusNotImplemented)
+	writeJSON(w, h.logger, http.StatusCreated, saved)
 }
 
 // Get returns the vocab entry with the ID in the path.
 func (h *VocabHandler) Get(w http.ResponseWriter, r *http.Request) {
+	userID := userIDFrom(r.Context())
+
 	// TODO: r.PathValue("id"), validUUID, h.vocabRepo.Get, writeJSON 200 (404 on ErrNotFound)
 	http.Error(w, "Not implemented", http.StatusNotImplemented)
 }
