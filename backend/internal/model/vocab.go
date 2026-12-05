@@ -12,7 +12,7 @@ type Vocab struct {
 }
 
 type VocabQuery struct {
-	limit          int
+	Limit          int
 	StartCreatedAt time.Time
 	EndCreatedAt   time.Time
 	StartUpdatedAt time.Time
