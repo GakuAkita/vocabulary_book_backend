@@ -47,5 +47,5 @@ type VocabRepository interface {
 	Update(ctx context.Context, userID string, vocabs []model.Vocab) ([]model.Vocab, error)
 	Get(ctx context.Context, userID string, ids []string) ([]model.Vocab, error)
 	Delete(ctx context.Context, userID string, ids []string) error
-	Query(ctx context.Context, userID string, query model.VocabQuery) ([]model.Vocab, error)
+	Search(ctx context.Context, userID string) ([]model.Vocab, error)
 }

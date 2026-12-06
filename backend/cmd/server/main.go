@@ -68,8 +68,8 @@ func main() {
 
 	mux.Handle("POST /api/v1/vocab/", requireAuth(http.HandlerFunc(vocabHandler.Create)))
 	mux.Handle("GET /api/v1/vocab/search/", requireAuth(http.HandlerFunc(vocabHandler.Search)))
-	mux.Handle("GET /api/v1/vocab/{id}", requireAuth(http.HandlerFunc(vocabHandler.Get)))
-	mux.Handle("DELETE /api/v1/vocab/{id}", requireAuth(http.HandlerFunc(vocabHandler.Delete)))
+	mux.Handle("GET /api/v1/vocab/{$}", requireAuth(http.HandlerFunc(vocabHandler.Get)))
+	mux.Handle("DELETE /api/v1/vocab/", requireAuth(http.HandlerFunc(vocabHandler.Delete)))
 
 	log.Println("Listening on :8080")
 	log.Fatal(http.ListenAndServe(":8080", withTimeout(mux, 5*time.Second)))

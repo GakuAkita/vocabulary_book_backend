@@ -82,7 +82,7 @@ func (h *VocabHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 // Get returns the vocab entry with the ID in the path.
 func (h *VocabHandler) Get(w http.ResponseWriter, r *http.Request) {
-	userID := userIDFrom(r.Context())
+	//userID := userIDFrom(r.Context())
 
 	// TODO: r.PathValue("id"), validUUID, h.vocabRepo.Get, writeJSON 200 (404 on ErrNotFound)
 	http.Error(w, "Not implemented", http.StatusNotImplemented)
