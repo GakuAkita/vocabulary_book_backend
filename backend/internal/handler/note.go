@@ -82,7 +82,54 @@ func (h *NoteHandler) Create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *NoteHandler) Update(w http.ResponseWriter, r *http.Request) {
+	userID := userIDFrom(r.Context())
 
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) //2^20 ~ 1M
+	var notes []model.Note
+	if err := json.NewDecoder(r.Body).Decode(&notes); err != nil {
+		h.logger.Warn("note update:", "err", err)
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if len(notes) == 0 {
+		http.Error(w, "At least one note is required", http.StatusBadRequest)
+		return
+	}
+	if len(notes) > maxNotesPerRequest {
+		http.Error(w, "Too many notes in one request", http.StatusRequestEntityTooLarge)
+		return
+	}
+
+	seen := make(map[string]bool, len(notes))
+	for _, n := range notes {
+		if !validUUID(n.ID) {
+			http.Error(w, "Invalid note id: "+n.ID, http.StatusBadRequest)
+			return
+		}
+		if seen[n.ID] {
+			http.Error(w, "Duplicate note id: "+n.ID, http.StatusBadRequest)
+			return
+		}
+		seen[n.ID] = true
+		if strings.TrimSpace(n.Text) == "" {
+			http.Error(w, "Text is required for note "+n.ID, http.StatusBadRequest)
+			return
+		}
+	}
+
+	saved, err := h.noteRepo.Update(r.Context(), userID, notes)
+	if errors.Is(err, repository.ErrNotFound) {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		h.logger.Error("note update", "err", err, "user_id", userID)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, h.logger, http.StatusOK, saved)
 }
 
 // Get returns the notes whose IDs are in the query string: ?id=a&id=b.
@@ -154,17 +201,34 @@ func (h *NoteHandler) Query(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, h.logger, http.StatusOK, notes)
 }
 
+// Delete removes the notes whose IDs are in the query string: ?id=a&id=b.
+// Either all notes are deleted, or none.
 func (h *NoteHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	userID := userIDFrom(r.Context())
-	id := r.PathValue("id")
+	ids := r.URL.Query()["id"]
 
-	err := h.noteRepo.Delete(r.Context(), userID, []string{id})
+	if len(ids) == 0 {
+		http.Error(w, "At least one id is required", http.StatusBadRequest)
+		return
+	}
+	if len(ids) > maxNotesPerRequest {
+		http.Error(w, "Too many ids in one request", http.StatusBadRequest)
+		return
+	}
+	for _, id := range ids {
+		if !validUUID(id) {
+			http.Error(w, "Invalid note id: "+id, http.StatusBadRequest)
+			return
+		}
+	}
+
+	err := h.noteRepo.Delete(r.Context(), userID, ids)
 	if errors.Is(err, repository.ErrNotFound) {
-		http.Error(w, "Note not found", http.StatusNotFound)
+		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
 	if err != nil {
-		h.logger.Error("note delete", "err", err, "user_id", userID, "note_id", id)
+		h.logger.Error("note delete", "err", err, "user_id", userID, "note_ids", ids)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}

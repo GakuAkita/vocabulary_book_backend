@@ -71,6 +71,7 @@ func (h *VocabHandler) Create(w http.ResponseWriter, r *http.Request) {
 	saved, err := h.vocabRepo.Create(r.Context(), userID, vocabs)
 	if errors.Is(err, repository.ErrNoteExists) {
 		http.Error(w, err.Error(), http.StatusConflict)
+		return
 	}
 	if err != nil {
 		h.logger.Error("vocab create: failed to create vocab", "err", err)
