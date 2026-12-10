@@ -60,7 +60,7 @@ func (f *fakeVocabRepo) Delete(ctx context.Context, userID string, ids []string)
 	return nil
 }
 
-func (f *fakeVocabRepo) Search(ctx context.Context, userID string) ([]model.Vocab, error) {
+func (f *fakeVocabRepo) Query(ctx context.Context, userID string, query model.VocabQuery) ([]model.Vocab, error) {
 	return nil, nil
 }
 

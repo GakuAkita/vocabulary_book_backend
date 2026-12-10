@@ -168,7 +168,7 @@ func (h *NoteHandler) Get(w http.ResponseWriter, r *http.Request) {
 }
 
 // Query returns the user's notes filtered by the query string:
-// ?limit=20&start_created_at=...&end_created_at=...&start_updated_at=...&end_updated_at=...
+// ?limit=20&startCreatedAt=...&endCreatedAt=...&startUpdatedAt=...&endUpdatedAt=...
 // Every parameter is optional. Times are RFC3339.
 func (h *NoteHandler) Query(w http.ResponseWriter, r *http.Request) {
 	userID := userIDFrom(r.Context())
@@ -176,10 +176,10 @@ func (h *NoteHandler) Query(w http.ResponseWriter, r *http.Request) {
 	p := paramParser{q: r.URL.Query()}
 	query := model.NoteQuery{
 		Limit:          p.Int("limit", maxNotesPerRequest),
-		StartCreatedAt: p.Time("start_created_at"),
-		EndCreatedAt:   p.Time("end_created_at"),
-		StartUpdatedAt: p.Time("start_updated_at"),
-		EndUpdatedAt:   p.Time("end_updated_at"),
+		StartCreatedAt: p.Time("startCreatedAt"),
+		EndCreatedAt:   p.Time("endCreatedAt"),
+		StartUpdatedAt: p.Time("startUpdatedAt"),
+		EndUpdatedAt:   p.Time("endUpdatedAt"),
 	}
 	if p.err != nil {
 		http.Error(w, p.err.Error(), http.StatusBadRequest)

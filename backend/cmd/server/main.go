@@ -67,7 +67,7 @@ func main() {
 	mux.Handle("DELETE /api/v1/note/", requireAuth(http.HandlerFunc(noteHandler.Delete)))
 
 	mux.Handle("POST /api/v1/vocab/", requireAuth(http.HandlerFunc(vocabHandler.Create)))
-	mux.Handle("GET /api/v1/vocab/search/", requireAuth(http.HandlerFunc(vocabHandler.Search)))
+	mux.Handle("GET /api/v1/vocab/query/", requireAuth(http.HandlerFunc(vocabHandler.Query)))
 	mux.Handle("GET /api/v1/vocab/{$}", requireAuth(http.HandlerFunc(vocabHandler.Get)))
 	mux.Handle("DELETE /api/v1/vocab/", requireAuth(http.HandlerFunc(vocabHandler.Delete)))
 

@@ -28,6 +28,20 @@ func (p *paramParser) Int(key string, def int) int {
 	return n
 }
 
+// String returns the value of key, or def if key is missing or empty.
+// It records an error if the value is longer than maxLen bytes.
+func (p *paramParser) String(key, def string, maxLen int) string {
+	s := p.q.Get(key)
+	if s == "" || p.err != nil {
+		return def
+	}
+	if len(s) > maxLen {
+		p.err = fmt.Errorf("invalid %s: must be at most %d bytes", key, maxLen)
+		return def
+	}
+	return s
+}
+
 // Time returns the value of key parsed as RFC3339, or the zero time if key is missing or empty.
 func (p *paramParser) Time(key string) time.Time {
 	s := p.q.Get(key)

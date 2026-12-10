@@ -121,7 +121,7 @@ func (r *NoteRepository) Get(ctx context.Context, userID string, ids []string) (
 // Query returns up to query.Limit of the user's notes, newest first.
 // Each time filter is skipped when it's the zero time. Start times are inclusive
 // and end times exclusive, so a client can page backwards by passing the oldest
-// created_at it received as the next end_created_at without getting duplicates.
+// created_at it received as the next endCreatedAt without getting duplicates.
 func (r *NoteRepository) Query(ctx context.Context, userID string, query model.NoteQuery) ([]model.Note, error) {
 	// A NULL parameter turns its condition off: ($2 IS NULL OR ...) is then always true.
 	// This keeps the SQL fixed instead of building the WHERE clause as a string.

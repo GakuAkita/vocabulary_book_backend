@@ -126,28 +126,28 @@ func (r *VocabRepository) Get(ctx context.Context, userID string, ids []string) 
 // Query returns up to query.Limit of the user's entries, newest first.
 // Each time filter is skipped when it's the zero time. Start times are inclusive
 // and end times exclusive, the same as NoteRepository.Query.
-// func (r *VocabRepository) Query(ctx context.Context, userID string, query model.VocabQuery) ([]model.Vocab, error) {
-// 	rows, err := r.db.QueryContext(ctx,
-// 		`SELECT `+vocabColumns+` FROM vocabulary
-// 		WHERE user_id = $1
-// 		AND ($2::timestamptz IS NULL OR created_at >= $2)
-// 		AND ($3::timestamptz IS NULL OR created_at <  $3)
-// 		AND ($4::timestamptz IS NULL OR updated_at >= $4)
-// 		AND ($5::timestamptz IS NULL OR updated_at <  $5)
-// 		ORDER BY created_at DESC
-// 		LIMIT $6`,
-// 		userID,
-// 		nullIfZero(query.StartCreatedAt),
-// 		nullIfZero(query.EndCreatedAt),
-// 		nullIfZero(query.StartUpdatedAt),
-// 		nullIfZero(query.EndUpdatedAt),
-// 		query.Limit,
-// 	)
-// 	if err != nil {
-// 		return nil, err
-// 	}
-// 	return collectVocabs(rows)
-// }
+func (r *VocabRepository) Query(ctx context.Context, userID string, query model.VocabQuery) ([]model.Vocab, error) {
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT `+vocabColumns+` FROM vocabulary
+		WHERE user_id = $1
+		AND ($2::timestamptz IS NULL OR created_at >= $2)
+		AND ($3::timestamptz IS NULL OR created_at <  $3)
+		AND ($4::timestamptz IS NULL OR updated_at >= $4)
+		AND ($5::timestamptz IS NULL OR updated_at <  $5)
+		ORDER BY created_at DESC
+		LIMIT $6`,
+		userID,
+		nullIfZero(query.StartCreatedAt),
+		nullIfZero(query.EndCreatedAt),
+		nullIfZero(query.StartUpdatedAt),
+		nullIfZero(query.EndUpdatedAt),
+		query.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return collectVocabs(rows)
+}
 
 // collectVocabs reads every row and closes rows.
 func collectVocabs(rows *sql.Rows) ([]model.Vocab, error) {
@@ -193,13 +193,4 @@ func (r *VocabRepository) Delete(ctx context.Context, userID string, ids []strin
 		}
 	}
 	return tx.Commit()
-}
-
-func (r *VocabRepository) Search(ctx context.Context, userID string) ([]model.Vocab, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	return nil, nil
 }

@@ -89,9 +89,21 @@ func (h *VocabHandler) Get(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "Not implemented", http.StatusNotImplemented)
 }
 
-// Search returns the vocab entries matching ?q=.
-func (h *VocabHandler) Search(w http.ResponseWriter, r *http.Request) {
-	// TODO: r.URL.Query().Get("q"), h.vocabRepo.Search, writeJSON 200
+// Query returns the vocab entries matching ?q=.
+func (h *VocabHandler) Query(w http.ResponseWriter, r *http.Request) {
+	userID := userIDFrom(r.Context())
+	h.logger.Debug("Query request by ", "userId", userID)
+
+	p := paramParser{q: r.URL.Query()}
+	query := model.VocabQuery{
+		Limit:          p.Int("limit", maxVocabsPerRequest),
+		StartCreatedAt: p.Time("startCreatedAt"),
+		EndCreatedAt:   p.Time("endCreatedAt"),
+		StartUpdatedAt: p.Time("startUpdatedAt"),
+		EndUpdatedAt:   p.Time("endUpdatedAt"),
+		Text:           p.String("text", "", 100),
+	}
+	h.logger.Debug("Query parameters", "query", query)
 	http.Error(w, "Not implemented", http.StatusNotImplemented)
 }
 

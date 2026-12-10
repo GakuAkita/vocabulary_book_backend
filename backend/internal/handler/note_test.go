@@ -280,8 +280,8 @@ func TestNoteQuery_Success(t *testing.T) {
 	h := newTestNoteHandler(repo)
 
 	rec := doQueryNotes(h, "?limit=20"+
-		"&start_created_at=2026-11-01T00:00:00Z&end_created_at=2026-11-30T00:00:00Z"+
-		"&start_updated_at=2026-11-02T00:00:00Z&end_updated_at=2026-11-29T00:00:00Z")
+		"&startCreatedAt=2026-11-01T00:00:00Z&endCreatedAt=2026-11-30T00:00:00Z"+
+		"&startUpdatedAt=2026-11-02T00:00:00Z&endUpdatedAt=2026-11-29T00:00:00Z")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body)
@@ -346,10 +346,10 @@ func TestNoteQuery_BadRequest(t *testing.T) {
 		{"limit zero", "?limit=0"},
 		{"limit negative", "?limit=-1"},
 		{"limit too large", fmt.Sprintf("?limit=%d", maxNotesPerRequest+1)},
-		{"invalid start_created_at", "?start_created_at=yesterday"},
-		{"invalid end_created_at", "?end_created_at=2026-11-30"},
-		{"invalid start_updated_at", "?start_updated_at=abc"},
-		{"invalid end_updated_at", "?end_updated_at=abc"},
+		{"invalid startCreatedAt", "?startCreatedAt=yesterday"},
+		{"invalid endCreatedAt", "?endCreatedAt=2026-11-30"},
+		{"invalid startUpdatedAt", "?startUpdatedAt=abc"},
+		{"invalid endUpdatedAt", "?endUpdatedAt=abc"},
 	}
 
 	for _, tt := range tests {

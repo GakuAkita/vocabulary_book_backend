@@ -17,4 +17,5 @@ type VocabQuery struct {
 	EndCreatedAt   time.Time
 	StartUpdatedAt time.Time
 	EndUpdatedAt   time.Time
+	Text           string
 }
