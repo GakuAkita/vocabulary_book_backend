@@ -172,7 +172,7 @@ func (h *NoteHandler) Get(w http.ResponseWriter, r *http.Request) {
 // Every parameter is optional. Times are RFC3339.
 func (h *NoteHandler) Query(w http.ResponseWriter, r *http.Request) {
 	userID := userIDFrom(r.Context())
-
+	h.logger.Debug("raw query", "query", r.URL.Query())
 	p := paramParser{q: r.URL.Query()}
 	query := model.NoteQuery{
 		Limit:          p.Int("limit", maxNotesPerRequest),
@@ -181,6 +181,7 @@ func (h *NoteHandler) Query(w http.ResponseWriter, r *http.Request) {
 		StartUpdatedAt: p.Time("startUpdatedAt"),
 		EndUpdatedAt:   p.Time("endUpdatedAt"),
 	}
+	h.logger.Debug("Note query parameters", "query", query)
 	if p.err != nil {
 		http.Error(w, p.err.Error(), http.StatusBadRequest)
 		return
