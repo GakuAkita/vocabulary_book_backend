@@ -125,8 +125,40 @@ func (h *VocabHandler) Query(w http.ResponseWriter, r *http.Request) {
 	h.logger.Debug("vocab query result", "count", len(vocabs), "user_id", userID)
 }
 
-// Delete removes the vocab entry with the ID in the path.
+// Delete removes the vocab entries given as ?id=...&id=... (all or nothing).
 func (h *VocabHandler) Delete(w http.ResponseWriter, r *http.Request) {
-	// TODO: r.PathValue("id"), validUUID, h.vocabRepo.Delete, 204
-	http.Error(w, "Not implemented", http.StatusNotImplemented)
+	userID := userIDFrom(r.Context())
+	var ids []string
+	if err := json.NewDecoder(r.Body).Decode(&ids); err != nil {
+		h.logger.Warn("vocab delete: invalid body", "err", err)
+		http.Error(w, "Invalid request body: expected a JSON array of ids", http.StatusBadRequest)
+		return
+	}
+	if len(ids) == 0 {
+		http.Error(w, "At least one id is required", http.StatusBadRequest)
+		return
+	}
+	if len(ids) > maxVocabsPerRequest {
+		http.Error(w, "Too many ids in one request", http.StatusBadRequest)
+		return
+	}
+	for _, id := range ids {
+		if !validUUID(id) {
+			http.Error(w, "Invalid vocab id: "+id, http.StatusBadRequest)
+			return
+		}
+	}
+
+	err := h.vocabRepo.Delete(r.Context(), userID, ids)
+	if errors.Is(err, repository.ErrNotFound) {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		h.logger.Error("vocab delete", "err", err, "user_id", userID, "vocab_ids", ids)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }

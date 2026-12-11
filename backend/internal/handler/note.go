@@ -206,7 +206,12 @@ func (h *NoteHandler) Query(w http.ResponseWriter, r *http.Request) {
 // Either all notes are deleted, or none.
 func (h *NoteHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	userID := userIDFrom(r.Context())
-	ids := r.URL.Query()["id"]
+	var ids []string
+	if err := json.NewDecoder(r.Body).Decode(&ids); err != nil {
+		h.logger.Warn("note delete:", "err", err)
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
 
 	if len(ids) == 0 {
 		http.Error(w, "At least one id is required", http.StatusBadRequest)
