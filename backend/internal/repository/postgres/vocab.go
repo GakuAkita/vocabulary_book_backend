@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -126,6 +127,8 @@ func (r *VocabRepository) Get(ctx context.Context, userID string, ids []string) 
 // Query returns up to query.Limit of the user's entries, newest first.
 // Each time filter is skipped when it's the zero time. Start times are inclusive
 // and end times exclusive, the same as NoteRepository.Query.
+// A non-empty query.Text keeps entries whose word, example sentences or comment
+// contain it, ignoring case.
 func (r *VocabRepository) Query(ctx context.Context, userID string, query model.VocabQuery) ([]model.Vocab, error) {
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT `+vocabColumns+` FROM vocabulary
@@ -134,19 +137,35 @@ func (r *VocabRepository) Query(ctx context.Context, userID string, query model.
 		AND ($3::timestamptz IS NULL OR created_at <  $3)
 		AND ($4::timestamptz IS NULL OR updated_at >= $4)
 		AND ($5::timestamptz IS NULL OR updated_at <  $5)
+		AND ($6::text IS NULL
+			OR word ILIKE $6 OR example_sentences ILIKE $6 OR comment ILIKE $6)
 		ORDER BY created_at DESC
-		LIMIT $6`,
+		LIMIT $7`,
 		userID,
 		nullIfZero(query.StartCreatedAt),
 		nullIfZero(query.EndCreatedAt),
 		nullIfZero(query.StartUpdatedAt),
 		nullIfZero(query.EndUpdatedAt),
+		containsPattern(query.Text),
 		query.Limit,
 	)
 	if err != nil {
 		return nil, err
 	}
 	return collectVocabs(rows)
+}
+
+// likeEscaper escapes the characters LIKE treats as special, so the user's text
+// is matched literally. Backslash is Postgres's default LIKE escape character.
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// containsPattern turns text into a "contains" LIKE pattern, or nil (SQL NULL,
+// meaning no filter) if text is empty.
+func containsPattern(text string) any {
+	if text == "" {
+		return nil
+	}
+	return "%" + likeEscaper.Replace(text) + "%"
 }
 
 // collectVocabs reads every row and closes rows.

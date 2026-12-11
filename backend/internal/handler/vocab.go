@@ -89,10 +89,12 @@ func (h *VocabHandler) Get(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "Not implemented", http.StatusNotImplemented)
 }
 
-// Query returns the vocab entries matching ?q=.
+// Query returns the user's vocab entries filtered by the query string:
+// ?limit=20&text=...&startCreatedAt=...&endCreatedAt=...&startUpdatedAt=...&endUpdatedAt=...
+// Every parameter is optional. Times are RFC3339. text matches word, example sentences
+// or comment, ignoring case.
 func (h *VocabHandler) Query(w http.ResponseWriter, r *http.Request) {
 	userID := userIDFrom(r.Context())
-	h.logger.Debug("Query request by ", "userId", userID)
 
 	p := paramParser{q: r.URL.Query()}
 	query := model.VocabQuery{
@@ -103,8 +105,24 @@ func (h *VocabHandler) Query(w http.ResponseWriter, r *http.Request) {
 		EndUpdatedAt:   p.Time("endUpdatedAt"),
 		Text:           p.String("text", "", 100),
 	}
-	h.logger.Debug("Query parameters", "query", query)
-	http.Error(w, "Not implemented", http.StatusNotImplemented)
+	h.logger.Debug("vocab query parameters", "query", query)
+	if p.err != nil {
+		http.Error(w, p.err.Error(), http.StatusBadRequest)
+		return
+	}
+	if query.Limit < 1 || query.Limit > maxVocabsPerRequest {
+		http.Error(w, "limit must be between 1 and 100", http.StatusBadRequest)
+		return
+	}
+
+	vocabs, err := h.vocabRepo.Query(r.Context(), userID, query)
+	if err != nil {
+		h.logger.Error("vocab query", "err", err, "user_id", userID)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, h.logger, http.StatusOK, vocabs)
+	h.logger.Debug("vocab query result", "count", len(vocabs), "user_id", userID)
 }
 
 // Delete removes the vocab entry with the ID in the path.
