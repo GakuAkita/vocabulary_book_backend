@@ -81,12 +81,34 @@ func (h *VocabHandler) Create(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, h.logger, http.StatusCreated, saved)
 }
 
-// Get returns the vocab entry with the ID in the path.
+// Get returns the user's vocab entries with the IDs given as ?id=...&id=...
+// IDs that don't exist or belong to someone else are left out of the result.
 func (h *VocabHandler) Get(w http.ResponseWriter, r *http.Request) {
-	//userID := userIDFrom(r.Context())
+	userID := userIDFrom(r.Context())
+	ids := r.URL.Query()["id"]
 
-	// TODO: r.PathValue("id"), validUUID, h.vocabRepo.Get, writeJSON 200 (404 on ErrNotFound)
-	http.Error(w, "Not implemented", http.StatusNotImplemented)
+	if len(ids) == 0 {
+		http.Error(w, "At least one id is required", http.StatusBadRequest)
+		return
+	}
+	if len(ids) > maxVocabsPerRequest {
+		http.Error(w, "Too many ids in one request", http.StatusBadRequest)
+		return
+	}
+	for _, id := range ids {
+		if !validUUID(id) {
+			http.Error(w, "Invalid vocab id: "+id, http.StatusBadRequest)
+			return
+		}
+	}
+
+	vocabs, err := h.vocabRepo.Get(r.Context(), userID, ids)
+	if err != nil {
+		h.logger.Error("vocab get", "err", err, "user_id", userID)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, h.logger, http.StatusOK, vocabs)
 }
 
 // Query returns the user's vocab entries filtered by the query string:

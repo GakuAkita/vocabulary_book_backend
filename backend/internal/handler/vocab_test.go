@@ -23,13 +23,16 @@ const (
 )
 
 // fakeVocabRepo is an in-memory VocabRepository for tests.
-// It records what Create received, and returns err if it is set.
+// It records what it received, and returns err if it is set.
 type fakeVocabRepo struct {
 	err error
 
 	createCalls int
 	gotUserID   string
 	gotVocabs   []model.Vocab
+	gotIDs      []string
+
+	vocabs []model.Vocab // what Get returns
 }
 
 func (f *fakeVocabRepo) Create(ctx context.Context, userID string, vocabs []model.Vocab) ([]model.Vocab, error) {
@@ -53,7 +56,12 @@ func (f *fakeVocabRepo) Update(ctx context.Context, userID string, vocabs []mode
 }
 
 func (f *fakeVocabRepo) Get(ctx context.Context, userID string, ids []string) ([]model.Vocab, error) {
-	return nil, nil
+	f.gotUserID = userID
+	f.gotIDs = ids
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.vocabs, nil
 }
 
 func (f *fakeVocabRepo) Delete(ctx context.Context, userID string, ids []string) error {
@@ -179,5 +187,97 @@ func TestVocabCreate_RepoErrors(t *testing.T) {
 				t.Errorf("body = %q, want a single message containing %q", body, tt.wantBody)
 			}
 		})
+	}
+}
+
+// ------- Get -------
+
+func doGetVocabs(h *VocabHandler, query string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/vocab/"+query, nil)
+	rec := httptest.NewRecorder()
+	h.Get(rec, withUser(req))
+	return rec
+}
+
+func TestVocabGet_Success(t *testing.T) {
+	repo := &fakeVocabRepo{vocabs: []model.Vocab{{ID: testVocabA, Word: "apple"}}}
+	h := newTestVocabHandler(repo)
+
+	rec := doGetVocabs(h, "?id="+testVocabA+"&id="+testVocabB)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body)
+	}
+	if repo.gotUserID != testUserID {
+		t.Errorf("repo got user ID %q, want %q", repo.gotUserID, testUserID)
+	}
+	if len(repo.gotIDs) != 2 || repo.gotIDs[0] != testVocabA || repo.gotIDs[1] != testVocabB {
+		t.Errorf("repo got IDs %v, want [%s %s]", repo.gotIDs, testVocabA, testVocabB)
+	}
+
+	var got []model.Vocab
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(got) != 1 || got[0].ID != testVocabA || got[0].Word != "apple" {
+		t.Errorf("response = %+v, want only vocab %s", got, testVocabA)
+	}
+}
+
+// When no vocab matches, the response is [] (not null), so clients can always loop over it.
+func TestVocabGet_NoneFound(t *testing.T) {
+	h := newTestVocabHandler(&fakeVocabRepo{vocabs: []model.Vocab{}})
+
+	rec := doGetVocabs(h, "?id="+testVocabA)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	if body := strings.TrimSpace(rec.Body.String()); body != "[]" {
+		t.Errorf("body = %s, want []", body)
+	}
+}
+
+// Requests that must be rejected before reaching the database.
+func TestVocabGet_BadRequest(t *testing.T) {
+	tooMany := strings.Repeat("&id="+testVocabA, maxVocabsPerRequest+1)
+
+	tests := []struct {
+		name  string
+		query string
+	}{
+		{"no ids", ""},
+		{"empty id", "?id="},
+		{"invalid id", "?id=abc"},
+		{"one valid, one invalid", "?id=" + testVocabA + "&id=abc"},
+		{"too many ids", "?" + tooMany[1:]},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &fakeVocabRepo{}
+			rec := doGetVocabs(newTestVocabHandler(repo), tt.query)
+
+			if rec.Code != http.StatusBadRequest {
+				t.Errorf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body)
+			}
+			if repo.gotIDs != nil {
+				t.Errorf("repo.Get was called with %v, want no call", repo.gotIDs)
+			}
+		})
+	}
+}
+
+func TestVocabGet_RepoError(t *testing.T) {
+	h := newTestVocabHandler(&fakeVocabRepo{err: errors.New("connection lost")})
+
+	rec := doGetVocabs(h, "?id="+testVocabA)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
+	}
+	// The database error must not leak to the client.
+	if strings.Contains(rec.Body.String(), "connection lost") {
+		t.Errorf("body = %q, leaks the internal error", rec.Body)
 	}
 }
