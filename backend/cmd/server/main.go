@@ -46,7 +46,15 @@ func main() {
 	noteRepo := postgres.NewNoteRepository(db)
 	sessionRepo := postgres.NewSessionRepository(db)
 	vocabRepo := postgres.NewVocabRepository(db)
-	authHandler := handler.NewAuthHandler(logger, userRepo, sessionRepo)
+
+	// Session cookies are Secure (HTTPS only) unless COOKIE_INSECURE=true.
+	// Set it only in local dev, where the API runs on plain HTTP.
+	cookieSecure := os.Getenv("COOKIE_INSECURE") != "true"
+	if !cookieSecure {
+		logger.Warn("COOKIE_INSECURE=true: session cookies are sent over plain HTTP. Never use this in production.")
+	}
+
+	authHandler := handler.NewAuthHandler(logger, userRepo, sessionRepo, cookieSecure)
 	noteHandler := handler.NewNoteHandler(logger, noteRepo)
 	vocabHandler := handler.NewVocabHandler(logger, vocabRepo)
 
@@ -59,7 +67,7 @@ func main() {
 	mux.Handle("GET /me", authLimiter.Limit(http.HandlerFunc(authHandler.Me)))
 
 	// Signed-in routes: RequireAuth checks the token and gives the handler the user ID.
-	requireAuth := handler.RequireAuth(logger, sessionRepo)
+	requireAuth := handler.RequireAuth(logger, sessionRepo, cookieSecure)
 	mux.Handle("POST /api/v1/note/", requireAuth(http.HandlerFunc(noteHandler.Create)))
 	mux.Handle("PUT /api/v1/note/", requireAuth(http.HandlerFunc(noteHandler.Update)))
 	mux.Handle("GET /api/v1/note/{$}", requireAuth(http.HandlerFunc(noteHandler.Get)))

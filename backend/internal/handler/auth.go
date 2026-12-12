@@ -39,14 +39,16 @@ type AuthHandler struct {
 	userRepo     repository.UserRepository
 	sessionRepo  repository.SessionRepository
 	emailLimiter *RateLimiter
+	cookieSecure bool // false only in local dev over plain HTTP
 }
 
-func NewAuthHandler(logger *slog.Logger, userRepo repository.UserRepository, sessionRepo repository.SessionRepository) *AuthHandler {
+func NewAuthHandler(logger *slog.Logger, userRepo repository.UserRepository, sessionRepo repository.SessionRepository, cookieSecure bool) *AuthHandler {
 	return &AuthHandler{
 		logger:       logger,
 		userRepo:     userRepo,
 		sessionRepo:  sessionRepo,
 		emailLimiter: NewRateLimiter(signInEmailEvery, signInEmailBurst),
+		cookieSecure: cookieSecure,
 	}
 }
 
@@ -123,8 +125,58 @@ type signInRequest struct {
 }
 
 type signInResponse struct {
-	Token  string `json:"token"`
+	Token  string `json:"token,omitempty"` // empty for web clients, which get a cookie
 	UserID string `json:"user_id"`
+}
+
+const sessionCookie = "session"
+
+func isWeb(r *http.Request) bool {
+	return r.Header.Get("X-Client") == "web"
+}
+
+// setSessionCookie sends the session token as an HttpOnly cookie.
+// secure should be true everywhere except local dev over plain HTTP,
+// where browsers would otherwise drop the cookie.
+func setSessionCookie(w http.ResponseWriter, token string, secure bool) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookie,
+		Value:    token,
+		Path:     "/",
+		MaxAge:   int(sessionDuration.Seconds()),
+		HttpOnly: true,                 // JS can't read it
+		Secure:   secure,               // HTTPS only (Funnel gives you HTTPS)
+		SameSite: http.SameSiteLaxMode, // blocks most cross-site sends
+	})
+}
+
+// clearSessionCookie tells the browser to delete the session cookie.
+func clearSessionCookie(w http.ResponseWriter, secure bool) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookie,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// tokenFrom returns the session token from the Bearer header (mobile) or,
+// for web clients, from the session cookie.
+// The cookie only counts when X-Client: web is sent too: other sites can't add
+// that header to cross-site requests, so this blocks CSRF.
+func tokenFrom(r *http.Request) (string, bool) {
+	if t, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok && t != "" {
+		return t, true
+	}
+	if isWeb(r) {
+		if c, err := r.Cookie(sessionCookie); err == nil && c.Value != "" {
+			return c.Value, true
+		}
+	}
+	return "", false
 }
 
 func (h *AuthHandler) SignIn(w http.ResponseWriter, r *http.Request) {
@@ -194,7 +246,13 @@ func (h *AuthHandler) SignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.logger.Info("signin: success", "user_id", user.ID)
+	h.logger.Info("signin: success", "user_id", user.ID, "web", isWeb(r))
+
+	if isWeb(r) {
+		setSessionCookie(w, token, h.cookieSecure)
+		writeJSON(w, h.logger, http.StatusOK, signInResponse{UserID: user.ID}) // no token in JSON for web clients, it's in the cookie
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(
@@ -208,8 +266,8 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
 	// ------- Read token -------
-	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || token == "" {
+	token, ok := tokenFrom(r)
+	if !ok {
 		h.logger.Info("me: missing token")
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
@@ -226,6 +284,9 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 		h.logger.Error("me: refresh session", "err", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
+	}
+	if isWeb(r) {
+		setSessionCookie(w, token, h.cookieSecure) // slide the cookie's expiry along with the session's
 	}
 
 	// ------- Load user -------
@@ -249,8 +310,8 @@ func (h *AuthHandler) SignOut(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
 	// ------- Read token -------
-	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || token == "" {
+	token, ok := tokenFrom(r)
+	if !ok {
 		h.logger.Info("signout: missing token")
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
@@ -262,6 +323,10 @@ func (h *AuthHandler) SignOut(w http.ResponseWriter, r *http.Request) {
 		h.logger.Error("signout: delete session", "err", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
+	}
+
+	if isWeb(r) {
+		clearSessionCookie(w, h.cookieSecure)
 	}
 
 	h.logger.Info("signout: success")

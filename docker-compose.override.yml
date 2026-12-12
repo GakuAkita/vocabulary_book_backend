@@ -11,6 +11,9 @@ services:
     environment:
       # Print logger.Debug(...) lines too. Unset in prod, so the Pi logs Info and above.
       LOG_LEVEL: debug
+      # The dev API is plain HTTP, so drop the cookie's Secure flag or browsers won't store it.
+      # Unset in prod, where Tailscale Funnel serves HTTPS and cookies stay Secure.
+      COOKIE_INSECURE: "true"
     ports:
       # API on localhost:18080 for this PC (and the Android emulator via 10.0.2.2:18080).
       # Host port 18080 -> container port 8080 (the backend still listens on 8080 inside).
