@@ -81,6 +81,58 @@ func (h *VocabHandler) Create(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, h.logger, http.StatusCreated, saved)
 }
 
+// Update replaces existing vocab entries from a JSON array (all or nothing).
+// Returns 404 if any ID doesn't exist or belongs to someone else.
+func (h *VocabHandler) Update(w http.ResponseWriter, r *http.Request) {
+	userID := userIDFrom(r.Context())
+
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MB
+	var vocabs []model.Vocab
+	if err := json.NewDecoder(r.Body).Decode(&vocabs); err != nil {
+		h.logger.Warn("vocab update: invalid body", "err", err)
+		http.Error(w, "Invalid request body: expected a JSON array of vocabs", http.StatusBadRequest)
+		return
+	}
+	if len(vocabs) == 0 {
+		http.Error(w, "At least one vocab is required", http.StatusBadRequest)
+		return
+	}
+	if len(vocabs) > maxVocabsPerRequest {
+		http.Error(w, "Too many vocabs in one request", http.StatusRequestEntityTooLarge)
+		return
+	}
+
+	seen := make(map[string]bool, len(vocabs))
+	for _, v := range vocabs {
+		if !validUUID(v.ID) {
+			http.Error(w, "Invalid vocab id: "+v.ID, http.StatusBadRequest)
+			return
+		}
+		if seen[v.ID] {
+			http.Error(w, "Duplicate vocab id: "+v.ID, http.StatusBadRequest)
+			return
+		}
+		seen[v.ID] = true
+		if strings.TrimSpace(v.Word) == "" {
+			http.Error(w, "Word is required for vocab "+v.ID, http.StatusBadRequest)
+			return
+		}
+	}
+
+	saved, err := h.vocabRepo.Update(r.Context(), userID, vocabs)
+	if errors.Is(err, repository.ErrNotFound) {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		h.logger.Error("vocab update", "err", err, "user_id", userID)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, h.logger, http.StatusOK, saved)
+}
+
 // Get returns the user's vocab entries with the IDs given as ?id=...&id=...
 // IDs that don't exist or belong to someone else are left out of the result.
 func (h *VocabHandler) Get(w http.ResponseWriter, r *http.Request) {
