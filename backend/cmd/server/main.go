@@ -80,8 +80,14 @@ func main() {
 	mux.Handle("GET /api/v1/vocab/{$}", requireAuth(http.HandlerFunc(vocabHandler.Get)))
 	mux.Handle("DELETE /api/v1/vocab/", requireAuth(http.HandlerFunc(vocabHandler.Delete)))
 
+	// Browser front ends on other origins (e.g. the Flutter web dev server) that may call the API.
+	// Comma-separated, e.g. "http://localhost:5000". Empty = same-origin only.
+	allowedOrigins := handler.ParseOrigins(os.Getenv("CORS_ALLOWED_ORIGINS"))
+	logger.Info("CORS", "allowed_origins", allowedOrigins)
+	cors := handler.CORS(allowedOrigins)
+
 	log.Println("Listening on :8080")
-	log.Fatal(http.ListenAndServe(":8080", withTimeout(mux, 5*time.Second)))
+	log.Fatal(http.ListenAndServe(":8080", withTimeout(cors(mux), 5*time.Second)))
 }
 
 // withTimeout gives every request's context a deadline, so slow DB queries are cancelled.

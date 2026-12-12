@@ -14,6 +14,10 @@ services:
       # The dev API is plain HTTP, so drop the cookie's Secure flag or browsers won't store it.
       # Unset in prod, where Tailscale Funnel serves HTTPS and cookies stay Secure.
       COOKIE_INSECURE: "true"
+      # Flutter web dev server. Start it on this fixed port:
+      #   flutter run -d chrome --web-port 5000
+      # (Without --web-port the port is random and CORS blocks it.)
+      CORS_ALLOWED_ORIGINS: "http://localhost:5000"
     ports:
       # API on localhost:18080 for this PC (and the Android emulator via 10.0.2.2:18080).
       # Host port 18080 -> container port 8080 (the backend still listens on 8080 inside).
