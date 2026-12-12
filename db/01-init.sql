@@ -1,11 +1,12 @@
 -- The database is created automatically from the POSTGRES_DB environment variable (see .env).
--- All scripts in /docker-entrypoint-initdb.d/ are executed inside that database.
+https://www.google.com/-- All scripts in /docker-entrypoint-initdb.d/ are executed inside that database.
 
 CREATE TABLE IF NOT EXISTS users (
     id UUID NOT NULL PRIMARY KEY DEFAULT gen_random_uuid (),
     name VARCHAR(100),
     email VARCHAR(254) UNIQUE NOT NULL,
     hashed_password TEXT, -- NULL for users who sign in only with Google
+    google_sub TEXT UNIQUE, -- Google's permanent user ID ("sub"); NULL if Google isn't linked
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     last_login TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
