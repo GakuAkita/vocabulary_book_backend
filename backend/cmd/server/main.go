@@ -63,6 +63,7 @@ func main() {
 	authLimiter := handler.NewRateLimiter(12*time.Second, 5)
 	mux.Handle("POST /signup", authLimiter.Limit(http.HandlerFunc(authHandler.Signup)))
 	mux.Handle("POST /signin", authLimiter.Limit(http.HandlerFunc(authHandler.SignIn)))
+	mux.Handle("POST /signin/google")
 	mux.Handle("POST /signout", authLimiter.Limit(http.HandlerFunc(authHandler.SignOut)))
 	mux.Handle("GET /me", authLimiter.Limit(http.HandlerFunc(authHandler.Me)))
 

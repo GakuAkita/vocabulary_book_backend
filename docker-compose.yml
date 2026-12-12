@@ -33,6 +33,8 @@ services:
     environment:
       # The backend uses the limited app user, never the admin.
       DATABASE_URL: postgres://${APP_DB_USER}:${APP_DB_PASSWORD}@db:5432/${POSTGRES_DB:-vocab_app}?sslmode=disable
+      # Google OAuth Web client ID(s); ID tokens must be issued for one of these.
+      GOOGLE_CLIENT_IDS: ${GOOGLE_CLIENT_IDS:-}
     depends_on:
       db:
         condition: service_healthy
