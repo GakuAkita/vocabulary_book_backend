@@ -5,7 +5,7 @@ services:
   db:
     image: postgres:18
     volumes:
-      - ./postgres-data:/var/lib/postgresql # bind mount
+      - vocab_app_postgres:/var/lib/postgresql # named volume, persists across container restarts
       # Init scripts run in alphabetical order, only when postgres-data/ is empty.
       - ./db/01-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro # bind mount
       - ./db/02-app-user.sh:/docker-entrypoint-initdb.d/02-app-user.sh:ro # bind mount
@@ -38,3 +38,6 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+volumes:
+  vocab_app_postgres:

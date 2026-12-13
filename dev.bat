@@ -5,6 +5,7 @@ rem   dev            Start db (waits until healthy), then build + run backend wi
 rem   dev down       Stop and remove the containers (data in postgres-data\ is kept)
 rem   dev logs       Follow logs of all services (Ctrl+C to stop following)
 rem   dev psql       Open a psql shell in the database as the admin user
+rem   dev prodconfig Show the merged prod config (docker-compose.yml + docker-compose.prod.yml)
 rem   dev help       Show this help
 setlocal
 
@@ -18,6 +19,10 @@ if /i "%CMD%"=="help" goto :help
 if /i "%CMD%"=="-h"   goto :help
 
 call :check_env    || goto :fail
+
+rem Only reads the YAML files, so Docker Desktop doesn't need to be running.
+if /i "%CMD%"=="prodconfig" goto :prodconfig
+
 call :check_docker || goto :fail
 
 if /i "%CMD%"=="up"   goto :up
@@ -49,6 +54,11 @@ exit /b 0
 :psql
 rem $POSTGRES_USER / $POSTGRES_DB are expanded by sh inside the container (cmd ignores $).
 docker compose exec db sh -c "psql -U $POSTGRES_USER $POSTGRES_DB" || goto :fail
+exit /b 0
+
+:prodconfig
+rem Explicit -f files = the override file is NOT loaded, same as on the Pi.
+docker compose -f docker-compose.yml -f docker-compose.prod.yml config || goto :fail
 exit /b 0
 
 rem ============================================================================
@@ -84,6 +94,7 @@ echo   (none)   Start db, then build and run backend with its output shown
 echo   down     Stop and remove containers (data in postgres-data\ is kept)
 echo   logs     Follow logs of all services
 echo   psql     Open a psql shell in the database (admin user)
+echo   prodconfig  Show the merged prod config (no override file)
 echo   help     Show this help
 exit /b 0
 
