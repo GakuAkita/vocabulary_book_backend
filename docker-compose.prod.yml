@@ -19,3 +19,7 @@ services:
   backend:
     restart: unless-stopped
     logging: *default-logging
+    ports:
+      # API on localhost:18080 of the Pi only. Tailscale Funnel will forward the internet to it.
+      # Bound to 127.0.0.1 so other devices on the network cannot reach it directly.
+      - "127.0.0.1:18080:8080"
