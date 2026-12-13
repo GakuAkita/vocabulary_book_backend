@@ -8,6 +8,10 @@ services:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
 
   backend:
+    build:
+      # Dev stage of backend/Dockerfile: Go toolchain + `go run` on the mounted source.
+      # Prod uses the default (last) stage: just the compiled binary.
+      target: dev
     environment:
       # Print logger.Debug(...) lines too. Unset in prod, so the Pi logs Info and above.
       LOG_LEVEL: debug
