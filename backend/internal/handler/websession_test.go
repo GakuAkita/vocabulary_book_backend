@@ -126,7 +126,7 @@ func TestSignIn_Mobile_NoCookie(t *testing.T) {
 // With COOKIE_INSECURE=true (local dev over HTTP), the cookie is not Secure.
 func TestSignIn_Web_InsecureCookieForDev(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	h := NewAuthHandler(logger, &fakeUserRepo{user: newTestUser(t)}, newFakeSessionRepo(), false)
+	h := NewAuthHandler(logger, &fakeUserRepo{user: newTestUser(t)}, newFakeSessionRepo(), false, nil)
 
 	req := webRequest(http.MethodPost, "/signin", `{"email":"alice@example.com","password":"`+testPassword+`"}`, "")
 	rec := httptest.NewRecorder()

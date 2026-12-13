@@ -2,6 +2,7 @@
 package handler
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -15,6 +16,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"vocabbackend/internal/model"
 	"vocabbackend/internal/repository"
 )
 
@@ -40,15 +42,17 @@ type AuthHandler struct {
 	sessionRepo  repository.SessionRepository
 	emailLimiter *RateLimiter
 	cookieSecure bool // false only in local dev over plain HTTP
+	google       GoogleVerifier
 }
 
-func NewAuthHandler(logger *slog.Logger, userRepo repository.UserRepository, sessionRepo repository.SessionRepository, cookieSecure bool) *AuthHandler {
+func NewAuthHandler(logger *slog.Logger, userRepo repository.UserRepository, sessionRepo repository.SessionRepository, cookieSecure bool, google GoogleVerifier) *AuthHandler {
 	return &AuthHandler{
 		logger:       logger,
 		userRepo:     userRepo,
 		sessionRepo:  sessionRepo,
 		emailLimiter: NewRateLimiter(signInEmailEvery, signInEmailBurst),
 		cookieSecure: cookieSecure,
+		google:       google,
 	}
 }
 
@@ -230,34 +234,124 @@ func (h *AuthHandler) SignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// ------- Create session -------
+	h.logger.Info("signin: success", "user_id", user.ID, "web", isWeb(r))
+	h.startSession(w, r, user.ID)
+}
+
+// startSession creates a session for the user and sends it the way the client expects:
+// web clients get the HttpOnly cookie, mobile clients get the token in the JSON body.
+// Shared by every sign-in method, so they all behave the same.
+func (h *AuthHandler) startSession(w http.ResponseWriter, r *http.Request, userID string) {
 	token, tokenHash, err := newSessionToken()
 	if err != nil {
-		h.logger.Error("signin: generate session token", "err", err)
+		h.logger.Error("start session: generate token", "err", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
 
-	expiresAt := time.Now().Add(sessionDuration)
-	err = h.sessionRepo.Create(ctx, tokenHash, user.ID, expiresAt)
+	err = h.sessionRepo.Create(r.Context(), tokenHash, userID, time.Now().Add(sessionDuration))
 	if err != nil {
-		h.logger.Error("signin: create session", "err", err, "user_id", user.ID)
+		h.logger.Error("start session: create session", "err", err, "user_id", userID)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
-
-	h.logger.Info("signin: success", "user_id", user.ID, "web", isWeb(r))
 
 	if isWeb(r) {
 		setSessionCookie(w, token, h.cookieSecure)
-		writeJSON(w, h.logger, http.StatusOK, signInResponse{UserID: user.ID}) // no token in JSON for web clients, it's in the cookie
+		writeJSON(w, h.logger, http.StatusOK, signInResponse{UserID: userID}) // no token in JSON for web clients, it's in the cookie
+		return
+	}
+	writeJSON(w, h.logger, http.StatusOK, signInResponse{Token: token, UserID: userID})
+}
+
+type googleSignInRequest struct {
+	IDToken string `json:"id_token"`
+}
+
+// SignInGoogle signs in with a Google ID token: {"id_token": "..."}.
+// It finds the user by their Google account, links a password account with the same
+// (verified) email, or creates a new user. Then it starts a session like SignIn.
+func (h *AuthHandler) SignInGoogle(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	// ------- Validate request -------
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10) // ID tokens are about 1-2 KB
+	var req googleSignInRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.IDToken == "" {
+		h.logger.Warn("google signin: invalid body", "err", err)
+		http.Error(w, "id_token is required", http.StatusBadRequest)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(
-		signInResponse{Token: token, UserID: user.ID}); err != nil {
-		h.logger.Error("signin: encode response", "err", err)
+	// ------- Verify the token with Google -------
+	id, err := h.google.Verify(ctx, req.IDToken)
+	if err != nil {
+		// Never log the token itself: it works as a credential until it expires.
+		h.logger.Info("google signin: failed", "reason", "invalid token", "err", err)
+		http.Error(w, "Invalid Google sign-in", http.StatusUnauthorized)
+		return
+	}
+	// Linking by email is only safe when Google has checked that the user owns it.
+	if !id.EmailVerified || id.Email == "" {
+		h.logger.Info("google signin: failed", "reason", "email not verified")
+		http.Error(w, "Google account email is not verified", http.StatusUnauthorized)
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(id.Email))
+
+	// ------- Find, link or create the user -------
+	user, err := h.userRepo.GetUserByGoogleSub(ctx, id.Sub)
+	if errors.Is(err, repository.ErrNotFound) {
+		user, err = h.findOrCreateGoogleUser(ctx, email, id.Sub)
+	}
+	if errors.Is(err, errGoogleConflict) {
+		http.Error(w, "This email is already linked to another Google account", http.StatusConflict)
+		return
+	}
+	if err != nil {
+		h.logger.Error("google signin: find user", "err", err)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	h.logger.Info("google signin: success", "user_id", user.ID, "web", isWeb(r))
+	h.startSession(w, r, user.ID)
+}
+
+// errGoogleConflict means the email's account is already linked to a different Google account.
+var errGoogleConflict = errors.New("email linked to another Google account")
+
+// findOrCreateGoogleUser is for a Google account we haven't seen before.
+// If a user with the same email exists (signed up with a password), the Google account
+// is linked to it (decided: OK because Google verified the email).
+// Otherwise a new user without a password is created.
+func (h *AuthHandler) findOrCreateGoogleUser(ctx context.Context, email, sub string) (model.User, error) {
+	user, err := h.userRepo.GetUserByEmail(ctx, email)
+	switch {
+	case err == nil:
+		err = h.userRepo.LinkGoogle(ctx, user.ID, sub)
+		if errors.Is(err, repository.ErrNotFound) {
+			h.logger.Warn("google signin: email already linked to another Google account", "user_id", user.ID)
+			return user, errGoogleConflict
+		}
+		if err == nil {
+			h.logger.Info("google signin: linked to existing account", "user_id", user.ID)
+		}
+		return user, err
+
+	case errors.Is(err, repository.ErrNotFound):
+		user, err = h.userRepo.CreateGoogleUser(ctx, email, sub)
+		if errors.Is(err, repository.ErrEmailTaken) {
+			// Another request created or linked this user at the same moment.
+			return user, errGoogleConflict
+		}
+		if err == nil {
+			h.logger.Info("google signin: user created", "user_id", user.ID)
+		}
+		return user, err
+
+	default:
+		return user, err
 	}
 }
 

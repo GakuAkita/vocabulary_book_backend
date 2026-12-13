@@ -22,7 +22,7 @@ import (
 // The repo is nil: these tests fail validation before reaching the database.
 func newTestAuthHandler() *AuthHandler {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return NewAuthHandler(logger, nil, nil, true)
+	return NewAuthHandler(logger, nil, nil, true, nil)
 }
 
 // fakeUserRepo is an in-memory UserRepository for tests.
@@ -34,6 +34,11 @@ type fakeUserRepo struct {
 	gotHashedPassword string
 	createCalls       int
 	user              *model.User
+
+	// Google sign-in: googleSub is the Google account linked to user ("" = not linked).
+	googleSub         string
+	createGoogleCalls int
+	linkCalls         int
 }
 
 func (f *fakeUserRepo) Create(ctx context.Context, email, hashedPassword string) (model.User, error) {
@@ -64,10 +69,42 @@ func (f *fakeUserRepo) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
+func (f *fakeUserRepo) GetUserByGoogleSub(ctx context.Context, sub string) (model.User, error) {
+	if f.user != nil && f.googleSub != "" && f.googleSub == sub {
+		return *f.user, nil
+	}
+	return model.User{}, repository.ErrNotFound
+}
+
+// CreateGoogleUser behaves like the SQL: the email must not be taken.
+// The new user becomes f.user, so later lookups find it.
+func (f *fakeUserRepo) CreateGoogleUser(ctx context.Context, email, sub string) (model.User, error) {
+	f.createGoogleCalls++
+	if f.createErr != nil {
+		return model.User{}, f.createErr
+	}
+	if f.user != nil && f.user.Email == email {
+		return model.User{}, repository.ErrEmailTaken
+	}
+	f.user = &model.User{ID: "google-user-1", Email: email}
+	f.googleSub = sub
+	return *f.user, nil
+}
+
+// LinkGoogle behaves like the SQL: only a user without a linked Google account can be linked.
+func (f *fakeUserRepo) LinkGoogle(ctx context.Context, userID, sub string) error {
+	f.linkCalls++
+	if f.user == nil || f.user.ID != userID || f.googleSub != "" {
+		return repository.ErrNotFound
+	}
+	f.googleSub = sub
+	return nil
+}
+
 // newTestAuthHandlerWithRepo returns a handler backed by the given fake repo.
 func newTestAuthHandlerWithRepo(repo *fakeUserRepo) *AuthHandler {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return NewAuthHandler(logger, repo, nil, true)
+	return NewAuthHandler(logger, repo, nil, true, nil)
 }
 
 // doSignup sends body to Signup and returns the recorded response.
@@ -325,7 +362,7 @@ func newTestUser(t *testing.T) *model.User {
 
 func newTestAuthHandlerWithRepos(users *fakeUserRepo, sessions *fakeSessionRepo) *AuthHandler {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return NewAuthHandler(logger, users, sessions, true)
+	return NewAuthHandler(logger, users, sessions, true, nil)
 }
 
 func doSignIn(h *AuthHandler, body string) *httptest.ResponseRecorder {

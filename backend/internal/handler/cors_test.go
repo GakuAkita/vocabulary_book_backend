@@ -62,13 +62,13 @@ func TestCORS(t *testing.T) {
 	}
 }
 
-func TestParseOrigins(t *testing.T) {
-	got := ParseOrigins(" http://localhost:5000 ,, https://app.example.com ")
+func TestParseList(t *testing.T) {
+	got := ParseList(" http://localhost:5000 ,, https://app.example.com ")
 	want := []string{"http://localhost:5000", "https://app.example.com"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	if got := ParseOrigins(""); len(got) != 0 {
+	if got := ParseList(""); len(got) != 0 {
 		t.Errorf("empty input: got %q, want none", got)
 	}
 }

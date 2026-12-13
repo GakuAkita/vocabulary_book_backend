@@ -20,6 +20,13 @@ type UserRepository interface {
 	Create(ctx context.Context, email string, hashedPassword string) (model.User, error)
 	GetUserByEmail(ctx context.Context, email string) (model.User, error)
 	GetUserByUserID(ctx context.Context, id string) (model.User, error)
+	GetUserByGoogleSub(ctx context.Context, sub string) (model.User, error)
+	// CreateGoogleUser creates a user without a password, linked to the Google account sub.
+	// Returns ErrEmailTaken if the email or sub is already used.
+	CreateGoogleUser(ctx context.Context, email, sub string) (model.User, error)
+	// LinkGoogle attaches the Google account sub to an existing user.
+	// Returns ErrNotFound if the user doesn't exist or is already linked to a Google account.
+	LinkGoogle(ctx context.Context, userID, sub string) error
 	Delete(ctx context.Context, id string) error
 }
 

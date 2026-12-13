@@ -1,5 +1,5 @@
 -- The database is created automatically from the POSTGRES_DB environment variable (see .env).
-https://www.google.com/-- All scripts in /docker-entrypoint-initdb.d/ are executed inside that database.
+-- All scripts in /docker-entrypoint-initdb.d/ are executed inside that database.
 
 CREATE TABLE IF NOT EXISTS users (
     id UUID NOT NULL PRIMARY KEY DEFAULT gen_random_uuid (),

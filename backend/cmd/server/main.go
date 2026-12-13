@@ -54,7 +54,14 @@ func main() {
 		logger.Warn("COOKIE_INSECURE=true: session cookies are sent over plain HTTP. Never use this in production.")
 	}
 
-	authHandler := handler.NewAuthHandler(logger, userRepo, sessionRepo, cookieSecure)
+	// Google sign-in accepts only ID tokens issued for these OAuth client IDs (usually just the Web one).
+	googleClientIDs := handler.ParseList(os.Getenv("GOOGLE_CLIENT_IDS"))
+	if len(googleClientIDs) == 0 {
+		logger.Warn("GOOGLE_CLIENT_IDS is not set: Google sign-in will reject every token.")
+	}
+	googleVerifier := handler.IDTokenVerifier{ClientIDs: googleClientIDs}
+
+	authHandler := handler.NewAuthHandler(logger, userRepo, sessionRepo, cookieSecure, googleVerifier)
 	noteHandler := handler.NewNoteHandler(logger, noteRepo)
 	vocabHandler := handler.NewVocabHandler(logger, vocabRepo)
 
@@ -63,7 +70,7 @@ func main() {
 	authLimiter := handler.NewRateLimiter(12*time.Second, 5)
 	mux.Handle("POST /signup", authLimiter.Limit(http.HandlerFunc(authHandler.Signup)))
 	mux.Handle("POST /signin", authLimiter.Limit(http.HandlerFunc(authHandler.SignIn)))
-	mux.Handle("POST /signin/google")
+	mux.Handle("POST /signin/google", authLimiter.Limit(http.HandlerFunc(authHandler.SignInGoogle)))
 	mux.Handle("POST /signout", authLimiter.Limit(http.HandlerFunc(authHandler.SignOut)))
 	mux.Handle("GET /me", authLimiter.Limit(http.HandlerFunc(authHandler.Me)))
 
@@ -83,7 +90,7 @@ func main() {
 
 	// Browser front ends on other origins (e.g. the Flutter web dev server) that may call the API.
 	// Comma-separated, e.g. "http://localhost:5000". Empty = same-origin only.
-	allowedOrigins := handler.ParseOrigins(os.Getenv("CORS_ALLOWED_ORIGINS"))
+	allowedOrigins := handler.ParseList(os.Getenv("CORS_ALLOWED_ORIGINS"))
 	logger.Info("CORS", "allowed_origins", allowedOrigins)
 	cors := handler.CORS(allowedOrigins)
 

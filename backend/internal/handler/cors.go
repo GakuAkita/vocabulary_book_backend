@@ -54,9 +54,9 @@ func CORS(allowedOrigins []string) func(http.Handler) http.Handler {
 	}
 }
 
-// ParseOrigins splits a comma-separated list like
+// ParseList splits a comma-separated list (origins, client IDs) like
 // "http://localhost:5000, https://app.example.com" and drops empty entries.
-func ParseOrigins(s string) []string {
+func ParseList(s string) []string {
 	var origins []string
 	for _, o := range strings.Split(s, ",") {
 		if o = strings.TrimSpace(o); o != "" {
