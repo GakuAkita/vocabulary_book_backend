@@ -272,6 +272,7 @@ type googleSignInRequest struct {
 // It finds the user by their Google account, links a password account with the same
 // (verified) email, or creates a new user. Then it starts a session like SignIn.
 func (h *AuthHandler) SignInGoogle(w http.ResponseWriter, r *http.Request) {
+	h.logger.Debug("google signin: request", "remote_addr", r.RemoteAddr, "user_agent", r.UserAgent())
 	ctx := r.Context()
 
 	// ------- Validate request -------
