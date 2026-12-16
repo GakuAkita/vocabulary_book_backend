@@ -8,3 +8,5 @@ postgres-data/
 
 # Database backups (contain all your data)
 backups/
+
+docker-compose.lan.yml
