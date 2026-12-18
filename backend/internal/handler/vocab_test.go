@@ -118,7 +118,7 @@ func TestVocabCreate_Success(t *testing.T) {
 
 // Requests that must be rejected before reaching the database.
 func TestVocabCreate_BadRequest(t *testing.T) {
-	tooMany := make([]string, maxVocabsPerRequest+1)
+	tooMany := make([]string, maxVocabsPerCreate+1)
 	for i := range tooMany {
 		tooMany[i] = fmt.Sprintf(`{"id":"%08d-0000-4000-8000-000000000000","word":"x"}`, i)
 	}

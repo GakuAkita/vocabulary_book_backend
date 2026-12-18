@@ -5,6 +5,7 @@
 #   ./prod.sh            Build and start everything in the background, then show status
 #   ./prod.sh down       Stop and remove the containers (data in the volume is kept)
 #   ./prod.sh logs       Follow logs of all services (Ctrl+C to stop following)
+#   ./prod.sh log_back   Follow logs of the backend only (Ctrl+C to stop following)
 #   ./prod.sh psql       Open a psql shell in the database as the admin user
 #   ./prod.sh backup     Dump the database to backups/vocab_<date>_<time>.sql
 #   ./prod.sh config     Show the merged prod config
@@ -19,7 +20,7 @@ compose() {
 }
 
 usage() {
-  sed -n '5,11p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '5,12p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 cmd="${1:-up}"
@@ -44,6 +45,9 @@ case "$cmd" in
     ;;
   logs)
     compose logs -f
+    ;;
+  log_back)
+    compose logs -f backend
     ;;
   psql)
     # Single quotes: $POSTGRES_USER / $POSTGRES_DB are expanded inside the container.
