@@ -18,6 +18,9 @@ services:
 
   backend:
     restart: unless-stopped
+    environment:
+      # Web app origins (Firebase Hosting) that may call the API. Must match exactly, no trailing slash.
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?CORS_ALLOWED_ORIGINS is not set in .env}
     logging: *default-logging
     ports:
       # API on localhost:18080 of the Pi only. Tailscale Funnel will forward the internet to it.

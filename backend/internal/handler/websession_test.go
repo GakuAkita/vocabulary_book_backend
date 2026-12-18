@@ -71,8 +71,8 @@ func TestSignIn_Web_SetsCookie(t *testing.T) {
 	if !c.Secure {
 		t.Error("cookie is not Secure")
 	}
-	if c.SameSite != http.SameSiteLaxMode {
-		t.Errorf("SameSite = %v, want Lax", c.SameSite)
+	if c.SameSite != http.SameSiteNoneMode { // the production web app is on another site
+		t.Errorf("SameSite = %v, want None", c.SameSite)
 	}
 	if c.Path != "/" {
 		t.Errorf("Path = %q, want %q", c.Path, "/")
@@ -138,6 +138,9 @@ func TestSignIn_Web_InsecureCookieForDev(t *testing.T) {
 	}
 	if c.Secure {
 		t.Error("cookie is Secure, want not Secure when cookieSecure is false")
+	}
+	if c.SameSite != http.SameSiteLaxMode {
+		t.Errorf("SameSite = %v, want Lax over plain HTTP", c.SameSite)
 	}
 	if !c.HttpOnly {
 		t.Error("cookie must stay HttpOnly even in dev")

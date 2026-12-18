@@ -139,6 +139,18 @@ func isWeb(r *http.Request) bool {
 	return r.Header.Get("X-Client") == "web"
 }
 
+// sessionSameSite returns the SameSite mode for the session cookie.
+// In production the web app (Firebase Hosting) and the API are on different sites, so the
+// cookie must be None, which browsers only accept together with Secure. CSRF is still blocked
+// by the X-Client check in tokenFrom and the CORS origin list.
+// Local dev is plain HTTP on localhost (same site), so Lax works there.
+func sessionSameSite(secure bool) http.SameSite {
+	if secure {
+		return http.SameSiteNoneMode
+	}
+	return http.SameSiteLaxMode
+}
+
 // setSessionCookie sends the session token as an HttpOnly cookie.
 // secure should be true everywhere except local dev over plain HTTP,
 // where browsers would otherwise drop the cookie.
@@ -148,9 +160,9 @@ func setSessionCookie(w http.ResponseWriter, token string, secure bool) {
 		Value:    token,
 		Path:     "/",
 		MaxAge:   int(sessionDuration.Seconds()),
-		HttpOnly: true,                 // JS can't read it
-		Secure:   secure,               // HTTPS only (Funnel gives you HTTPS)
-		SameSite: http.SameSiteLaxMode, // blocks most cross-site sends
+		HttpOnly: true,   // JS can't read it
+		Secure:   secure, // HTTPS only (Funnel gives you HTTPS)
+		SameSite: sessionSameSite(secure),
 	})
 }
 
@@ -163,7 +175,7 @@ func clearSessionCookie(w http.ResponseWriter, secure bool) {
 		MaxAge:   -1,
 		HttpOnly: true,
 		Secure:   secure,
-		SameSite: http.SameSiteLaxMode,
+		SameSite: sessionSameSite(secure),
 	})
 }
 
