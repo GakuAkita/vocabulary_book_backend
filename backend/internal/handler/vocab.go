@@ -11,7 +11,11 @@ import (
 	"vocabbackend/internal/repository"
 )
 
-// maxVocabsPerRequest caps how many vocabs one create request may contain.
+// maxVocabsPerCreate caps how many vocabs one create request may contain.
+// Larger than the other limits so clients can import CSV/JSON files in chunks.
+const maxVocabsPerCreate = 1000
+
+// maxVocabsPerRequest caps how many vocabs any other request may contain or return.
 const maxVocabsPerRequest = 100
 
 // VocabHandler handles vocab operations. All methods must be wrapped by RequireAuth,
@@ -44,7 +48,7 @@ func (h *VocabHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(vocabs) > maxVocabsPerRequest {
+	if len(vocabs) > maxVocabsPerCreate {
 		http.Error(w, "Too many vocabs in one request", http.StatusRequestEntityTooLarge)
 		return
 	}
