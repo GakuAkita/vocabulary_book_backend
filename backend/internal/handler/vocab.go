@@ -32,9 +32,12 @@ func NewVocabHandler(logger *slog.Logger, vocabRepo repository.VocabRepository) 
 	}
 }
 
-// Create adds one vocab entry from a JSON body.
+// Create adds vocab entries from a JSON array (all or nothing).
+// Returns 409 if an ID is already used. With ?onConflict=skip, those entries are
+// skipped instead, and the response contains only the newly created ones.
 func (h *VocabHandler) Create(w http.ResponseWriter, r *http.Request) {
 	userID := userIDFrom(r.Context())
+	skipExisting := r.URL.Query().Get("onConflict") == "skip"
 
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MB
 	var vocabs []model.Vocab
@@ -72,7 +75,7 @@ func (h *VocabHandler) Create(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	saved, err := h.vocabRepo.Create(r.Context(), userID, vocabs)
+	saved, err := h.vocabRepo.Create(r.Context(), userID, vocabs, skipExisting)
 	if errors.Is(err, repository.ErrNoteExists) {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return

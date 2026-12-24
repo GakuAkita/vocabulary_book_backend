@@ -46,22 +46,31 @@ func scanVocab(s scanner) (model.Vocab, error) {
 }
 
 // Create inserts the entries with the IDs the client chose.
-// Returns ErrNoteExists (wrapped with the ID) if an ID is already used.
-func (r *VocabRepository) Create(ctx context.Context, userID string, vocabs []model.Vocab) ([]model.Vocab, error) {
+// Returns ErrNoteExists (wrapped with the ID) if an ID is already used, unless
+// skipExisting is true: then that entry is left out of the result.
+func (r *VocabRepository) Create(ctx context.Context, userID string, vocabs []model.Vocab, skipExisting bool) ([]model.Vocab, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback() // undoes everything if we return before Commit
 
+	onConflict := ""
+	if skipExisting {
+		onConflict = "ON CONFLICT (id) DO NOTHING "
+	}
+
 	saved := make([]model.Vocab, 0, len(vocabs))
 	for _, v := range vocabs {
 		s, err := scanVocab(tx.QueryRowContext(ctx,
 			`INSERT INTO vocabulary (id, user_id, word, example_sentences, comment)
 			VALUES ($1, $2, NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, ''))
-			RETURNING `+vocabColumns,
+			`+onConflict+`RETURNING `+vocabColumns,
 			v.ID, userID, v.Word, v.ExampleSentences, v.Comment,
 		))
+		if skipExisting && errors.Is(err, sql.ErrNoRows) {
+			continue // ID already exists: skipped, not an error
+		}
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
 			return nil, fmt.Errorf("vocab %s: %w", v.ID, repository.ErrNoteExists)

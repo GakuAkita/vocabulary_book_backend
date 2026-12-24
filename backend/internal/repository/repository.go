@@ -50,7 +50,9 @@ type NoteRepository interface {
 }
 
 type VocabRepository interface {
-	Create(ctx context.Context, userID string, vocabs []model.Vocab) ([]model.Vocab, error)
+	// Create inserts the entries. If skipExisting is true, entries whose ID is
+	// already used are left out of the result instead of returning ErrNoteExists.
+	Create(ctx context.Context, userID string, vocabs []model.Vocab, skipExisting bool) ([]model.Vocab, error)
 	Update(ctx context.Context, userID string, vocabs []model.Vocab) ([]model.Vocab, error)
 	Get(ctx context.Context, userID string, ids []string) ([]model.Vocab, error)
 	Delete(ctx context.Context, userID string, ids []string) error

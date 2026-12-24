@@ -27,18 +27,20 @@ const (
 type fakeVocabRepo struct {
 	err error
 
-	createCalls int
-	gotUserID   string
-	gotVocabs   []model.Vocab
-	gotIDs      []string
+	createCalls     int
+	gotUserID       string
+	gotVocabs       []model.Vocab
+	gotSkipExisting bool
+	gotIDs          []string
 
 	vocabs []model.Vocab // what Get returns
 }
 
-func (f *fakeVocabRepo) Create(ctx context.Context, userID string, vocabs []model.Vocab) ([]model.Vocab, error) {
+func (f *fakeVocabRepo) Create(ctx context.Context, userID string, vocabs []model.Vocab, skipExisting bool) ([]model.Vocab, error) {
 	f.createCalls++
 	f.gotUserID = userID
 	f.gotVocabs = vocabs
+	f.gotSkipExisting = skipExisting
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -113,6 +115,24 @@ func TestVocabCreate_Success(t *testing.T) {
 	}
 	if got[0].Word != "apple" || got[0].ExampleSentences != "I ate an apple." || got[0].Comment != "fruit" {
 		t.Errorf("first vocab = %+v, want word, example sentences and comment kept", got[0])
+	}
+}
+
+// Only ?onConflict=skip asks the repository to skip existing IDs.
+func TestVocabCreate_OnConflict(t *testing.T) {
+	for query, want := range map[string]bool{"": false, "?onConflict=skip": true, "?onConflict=other": false} {
+		repo := &fakeVocabRepo{}
+		body := fmt.Sprintf(`[{"id":%q,"word":"apple"}]`, testVocabA)
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/vocab/"+query, strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		newTestVocabHandler(repo).Create(rec, withUser(req))
+
+		if rec.Code != http.StatusCreated {
+			t.Errorf("query %q: status = %d, want %d", query, rec.Code, http.StatusCreated)
+		}
+		if repo.gotSkipExisting != want {
+			t.Errorf("query %q: skipExisting = %v, want %v", query, repo.gotSkipExisting, want)
+		}
 	}
 }
 
